@@ -1,103 +1,99 @@
-# Examly v3.0 – Hệ thống Quản lý Thi Trắc Nghiệm & Ngân Hàng Câu Hỏi
+# Examly – Ứng dụng Quản lý Thi Trắc Nghiệm & Ngân Hàng Câu Hỏi (PTIT)
 
-> **Điểm mới ở phiên bản v3.0:**
->
-> - **Quản lý Môn học & Chương học toàn diện:** Bổ sung màn hình riêng cho Giảng viên (CRUD đầy đủ Môn học & Chương học, thống kê số chương/câu hỏi/lớp/đề thi theo từng môn, bảo vệ toàn vẹn dữ liệu khi xóa, đi nhanh sang Ngân hàng câu hỏi theo môn/chương).
-> - **Dashboard tương tác (Giảng viên & Sinh viên):** Các thẻ KPI hỗ trợ click điều hướng trực tiếp tới phân hệ tương ứng; biểu đồ Dashboard Giảng viên (Câu hỏi theo môn & Tỷ lệ độ khó) hỗ trợ click lọc nhanh Ngân hàng câu hỏi.
-> - **Thu gọn/mở rộng thanh điều hướng (Sidebar):** Hỗ trợ đóng mở sidebar mượt mà trên cả Desktop & Mobile, tự động ghi nhớ trạng thái trong `localStorage`.
-> - **Đồng bộ bộ lọc câu hỏi:** Khắc phục và hỗ trợ đồng thời tham số `difficulty` và `difficulty_level` ở Backend.
+hướng dẫn cài đặt và chạy dự án dành cho máy tính Windows chưa cài đặt Node.js và MySQL.
 
-Đồ án môn **Nhập môn Công nghệ Phần mềm – Nhóm 8 (PTIT)**  
-Phiên bản **v2.0** được tái cấu trúc toàn diện với kiến trúc Backend MVC tách lớp (Routes → Controllers → Utils/Middleware), Frontend ES6 Modules (`api.js`, `store.js`, `ui.js`, `auth.js`, `lecturer.js`, `student.js`, `exam-room.js`, `main.js`), hỗ trợ đầy đủ **14 Biểu mẫu (BM01–BM14)** và **100% kịch bản kiểm thử** trong đặc tả đồ án.
+## 1. Tải và cài đặt phần mềm môi trường
 
----
+Hãy tải và cài đặt lần lượt 2 công cụ bắt buộc dưới đây trước khi chạy mã nguồn:
 
-## 1. Tính năng nổi bật phiên bản v2.0
+1. **Node.js (v26.14.0 LTS):**
+   - Link tải trực tiếp: https://nodejs.org/dist/v26.14.0/node-v26.14.0-x64.msi
+   - **Cách cài đặt:** Mở file `.msi` vừa tải về bấm **Next** tích chọn _I accept the terms..._ bấm **Next** liên tục giữ nguyên các thiết lập mặc định (không cần tích vào ô cài _Tools for Native Modules_ để cài cho nhanh) bấm **Install** **Finish**.
 
-### Xác thực & Hồ sơ (BM01 – BM05)
-
-- Đăng nhập, đăng ký phân quyền **Giảng viên (`Lecturer`)** và **Sinh viên (`Student`)**, mật khẩu băm bằng **bcrypt** và JWT xác thực.
-- Thanh đo độ mạnh mật khẩu theo thời gian thực.
-- **Quên mật khẩu 3 bước qua OTP 6 số** (hiệu lực 5 phút, giới hạn nhập sai tối đa 5 lần, đếm ngược gửi lại 60s, hỗ trợ hiển thị OTP giả lập trên màn hình ở chế độ Demo).
-- **Đăng nhập nhanh 1-Click Demo** ngay trên màn hình đăng nhập.
-- Cập nhật hồ sơ cá nhân (BM04) và Đổi mật khẩu an toàn (BM05).
-
-### Không gian Giảng viên (BM06 – BM11, BM14)
-
-- **Quản lý Lớp học (BM06/BM07):** Tạo/Sửa lớp (tự sinh mã `EXM-XXXXX`, giữ nguyên mã lớp khi cập nhật), lọc theo học kỳ/môn học, sao chép mã lớp 1 chạm, xem chi tiết lớp (KPI sĩ số, tỷ lệ hoàn thành, quản lý danh sách sinh viên — xóa sinh viên khỏi lớp vẫn bảo toàn bảng điểm lịch sử).
-- **Ngân hàng Câu hỏi (BM08/BM09):** Hỗ trợ cả **trắc nghiệm 1 đáp án (`single`)** và **nhiều đáp án đúng (`multiple`)** (2–6 phương án), thêm chương học mới trực tiếp trong form, tìm kiếm theo mã `#Q10xx` hoặc nội dung, tự động bảo vệ đáp án đúng của câu hỏi đã có sinh viên làm bài.
-- **Quản lý Đề thi (BM10):**
-  - Tạo đề **Thủ công** (lọc & chọn từng câu hỏi).
-  - Sinh đề **Tự động theo ma trận độ khó** (hiển thị sẵn số câu khả dụng Dễ/Trung bình/Khó, có bước **Xem trước đề thi** và nút **Đổi câu khác** từng câu trước khi lưu).
-- **Giao đề & Ca thi (BM11):** Cấu hình thời gian mở/đóng, thời lượng làm bài, công tắc **Trộn câu hỏi** và **Cho phép xem điểm/đáp án ngay sau khi nộp**, hỗ trợ đóng/mở/thu hồi ca thi.
-- **Thống kê & Bảng điểm (BM14):**
-  - KPI tổng quan có **so sánh chênh lệch điểm trung bình** so với ca thi trước trong cùng lớp.
-  - Biểu đồ tương tác **Chart.js** chuyển đổi giữa **Phổ điểm 6 khoảng (0–2, 2–4, 4–6, 6–8, 8–9, 9–10)** và **Tỷ lệ Đạt / Không đạt**.
-  - **Bảng điểm sinh viên** (lọc Đạt / Không đạt / Chưa thi, tìm kiếm, bấm xem chi tiết từng bài làm của sinh viên).
-  - **Phân tích câu hỏi** sắp xếp từ câu khó nhất (tỷ lệ đúng thấp nhất) đến dễ nhất.
-  - **Xuất Excel (.xlsx UTF-8)** chuẩn 2 sheet bằng `exceljs` và **In / Xuất PDF** (`@media print`).
-
-### Không gian Sinh viên & Phòng thi trực tuyến (BM12 – BM13)
-
-- Tham gia lớp bằng mã `EXM-XXXXX` (BM12).
-- **Phòng thi trực tuyến toàn màn hình:**
-  - Đồng bộ thời gian làm bài từ máy chủ (tải lại trang F5 không reset thời gian, không đổi thứ tự câu hỏi nhờ thuật toán `seededShuffle`).
-  - **Lưu đáp án thời gian thực** & **Gắn cờ Xem lại câu hỏi** (`ATTEMPT_DETAIL.is_flagged`) đồng bộ trực tiếp vào CSDL.
-  - Hỗ trợ phím tắt (`A–D` chọn đáp án, `← / →` chuyển câu, `F` gắn cờ).
-  - Cảnh báo đếm ngược (vàng < 5 phút, đỏ < 1 phút) và **tự động thu bài (`Overdue`)** khi hết giờ.
-- Chấm điểm tự động thang 10 ngay trên máy chủ (hỗ trợ khớp tập hợp đáp án cho câu nhiều lựa chọn), tôn trọng cấu hình ẩn/hiện điểm của giảng viên, xem chi tiết bài làm & lời giải thích (BM13).
+2. **MySQL Server & Workbench (v8.0.46):**
+   - Link tải trực tiếp: https://dev.mysql.com/get/Downloads/MySQLInstaller/mysql-installer-community-8.0.46.0.msi
+   - **Cách cài đặt:**
+     - Mở file `.msi` vừa tải ở màn hình _Choosing a Setup Type_, chọn **Developer Default** (hoặc **Full**) bấm **Next** **Execute** **Next**.
+     - Đến bước **Accounts and Roles** (quan trọng): Nhập mật khẩu cho tài khoản quản trị `root` tại ô **MySQL Root Password** và **Repeat Password** (ví dụ đặt là `123456` hoặc `root` cho dễ nhớ) **HÃY GHI NHỚ MẬT KHẨU NÀY** để điền vào file cấu hình ở Bước 3.
+     - Tiếp tục bấm **Next** **Execute** **Finish** cho đến khi hoàn tất trình cài đặt.
 
 ---
 
-## 2. Yêu cầu môi trường
+## 2. Giải nén mã nguồn và cài đặt thư viện
 
-- **Node.js** >= 18.x
-- **MySQL** >= 8.0 (hoặc XAMPP / MariaDB tương thích)
+1. Giải nén thư mục dự án **`examly-app-v3`** ra một ổ đĩa dễ tìm (ví dụ: `D:\).
+2. Mở **Windows PowerShell** (bấm phím `Windows`, gõ `PowerShell` và nhấn `Enter`).
+3. Di chuyển vào thư mục `backend` của dự án bằng lệnh:
+
+   cd D:\examly-app-v3\backend
+
+   _(Nếu bạn để thư mục ở ổ `C:` hoặc Desktop thì sửa lại đường dẫn tương ứng)_.
+
+4. Chạy lệnh tải các thư viện cần thiết cho Backend:
+
+   npm install
+
+   _(Chờ khoảng 15–30 giây cho đến khi terminal chạy xong và hiện lại dòng nhắc `PS ...>` mà không có lỗi đỏ)_.
 
 ---
 
-## 3. Hướng dẫn cài đặt & khởi chạy nhanh
+## 3. Cấu hình mật khẩu MySQL trong tệp `.env`
 
-### Bước 1: Giải nén & cấu hình biến môi trường
+1. Mở thư mục `examly-app-v3\backend\` trên máy tính.
 
-```bash
-cd examly-app-v3/backend
-cp .env.example .env
-```
+2. Mở tệp `.env` bằng Notepad hoặc VS Code, sẽ hiện ra nội dung sau vào và hãy **thay mật khẩu MySQL bạn đã đặt ở Bước 1.2 vào dòng `DB_PASSWORD=`**:
 
-Mở tệp `backend/.env` và cập nhật `DB_USER`, `DB_PASSWORD`, `DB_PORT` khớp với máy chủ MySQL trên máy bạn.
+PORT=3000
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=**dien_mat_khau_mysql_cua_ban_vao_day**
+.....
 
-### Bước 2: Cài đặt thư viện Node.js
+> **Ví dụ:** Nếu lúc cài MySQL bạn đặt mật khẩu `root` là `123456`, thì dòng thứ 5 phải sửa thành:
+> `DB_PASSWORD=123456`
+> _(Lưu ý: Không có dấu cách thừa sau dấu `=`, sau đó bấm `Ctrl + S` để lưu tệp lại)_.
 
-```bash
-npm install
-```
+---
 
-### Bước 3: Khởi tạo CSDL `examly_db` và nạp dữ liệu mẫu PTIT
+## 4. Khởi tạo Cơ sở dữ liệu & Chạy ứng dụng
 
-```bash
+Quay lại cửa sổ **Windows PowerShell** đang đứng ở thư mục `examly-app-v3\backend` và chạy lần lượt 2 lệnh sau:
+
 npm run init-db
-```
 
-Lệnh này tự động tạo database `examly_db`, tạo toàn bộ 12 bảng chuẩn (`schema.sql`) và nạp đầy đủ dữ liệu mẫu (`seed.sql`): 4 môn học, 12 chương, 48 câu hỏi, 4 lớp học, 10 sinh viên PTIT, 5 đề thi, 6 ca thi (gồm cả 2 ca thi đang mở sẵn cho sinh viên vào làm bài ngay) và lịch sử điểm thi phong phú.
+- **Thành công khi thấy thông báo:**
+  `✅ Khởi tạo CSDL examly_db hoàn tất!`
+- _(Nếu gặp lỗi `ER_ACCESS_DENIED_ERROR`, hãy mở lại tệp `.env` kiểm tra xem `DB_PASSWORD` đã khớp với mật khẩu MySQL vừa cài chưa)_.
 
-### Bước 4: Khởi chạy máy chủ
-
-```bash
 npm start
-```
 
-Truy cập trình duyệt tại: **http://localhost:3000**
+- **Thành công khi thấy thông báo:** Server đang chạy tại cổng `3000` (giữ nguyên cửa sổ PowerShell này trong suốt quá trình sử dụng web; nếu tắt cửa sổ này thì web sẽ ngừng chạy).
 
 ---
 
-## 4. Tài khoản Demo mặc định (Mật khẩu: `Examly@123`)
+## 5. Truy cập giao diện & Tài khoản mẫu để kiểm thử
 
-| Vai trò         | Họ và tên                   | Email                            | Mã số        |
-| :-------------- | :-------------------------- | :------------------------------- | :----------- |
-| **Giảng viên**  | ThS. Nguyễn Thị Bích Nguyên | `gv.nguyen@ptit.edu.vn`          | `GVPTIT01`   |
-| **Sinh viên 1** | Phạm Thị Hà Minh            | `n24dcpt029@student.ptit.edu.vn` | `N24DCPT029` |
-| **Sinh viên 2** | Hồ Hoài Sang                | `n24dccn159@student.ptit.edu.vn` | `N24DCCN159` |
-| **Sinh viên 3** | Lê Quốc Thắng               | `n24dccn162@student.ptit.edu.vn` | `N24DCCN162` |
+Mở trình duyệt và truy cập địa chỉ:
+👉 http://localhost:3000
 
-> Bạn có thể bấm các nút **Đăng nhập nhanh Demo (1-Click)** trực tiếp trên màn hình đăng nhập mà không cần gõ mật khẩu!
+### Danh sách tài khoản mẫu có sẵn
+
+**Mật khẩu chung cho tất cả tài khoản:** `Examly@123`
+
+| Vai trò         | Email đăng nhập                  | Mã SV / GV   | Dữ liệu mẫu đi kèm                                                                                                 |
+| :-------------- | :------------------------------- | :----------- | :----------------------------------------------------------------------------------------------------------------- |
+| **Giảng viên**  | `gv.nguyen@ptit.edu.vn`          | `GV-CNPM01`  | Có sẵn 3 lớp học (`EXM-CNPM1`, `EXM-CNPM2`, `EXM-WEB01`), 12 câu hỏi, 2 đề thi, 3 ca thi và thống kê điểm.         |
+| **Sinh viên 1** | `n24dcpt029@student.ptit.edu.vn` | `N24DCPT029` | Đã tham gia lớp `EXM-CNPM1` & `EXM-WEB01`, có sẵn bài thi đang mở để test làm bài, auto-save khi F5 và nộp bài.    |
+| **Sinh viên 2** | `n24dccn159@student.ptit.edu.vn` | `N24DCCN159` | Đã tham gia lớp `EXM-CNPM1` & `EXM-CNPM2`, có sẵn bài thi để test xáo trộn câu hỏi và chấm điểm nhiều đáp án đúng. |
+
+### Lưu ý khi test tính năng Đăng ký mới / Quên mật khẩu (OTP)
+
+- Hệ thống đã bật sẵn chế độ `DEMO_SHOW_OTP=true` trong `.env`. Khi đăng ký tài khoản mới hoặc khôi phục mật khẩu, mã **OTP 6 số** (hiệu lực 5 phút) sẽ hiển thị trực tiếp trên khung thông báo màu vàng ngay trên màn hình web (và in trong cửa sổ PowerShell) để kiểm thử ngay mà không cần cấu hình email thật.
+
+---
+
+## 6. Một số lỗi thường gặp khi mới cài đặt
+
+- **Lỗi `'npm' is not recognized...`:** Do vừa cài Node.js xong nhưng chưa tắt cửa sổ PowerShell cũ. Hãy tắt toàn bộ PowerShell / VS Code rồi mở lại cửa sổ mới.
+- **Lỗi `Error: listen EADDRINUSE: address already in use :::3000`:** Do bạn đã bật `npm start` ở một cửa sổ khác từ trước nên cổng `3000` đang bận. Hãy tắt cửa sổ cũ đó đi rồi chạy lại.
