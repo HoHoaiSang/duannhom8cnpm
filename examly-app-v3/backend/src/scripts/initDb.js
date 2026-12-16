@@ -29,17 +29,10 @@ async function initDatabase() {
     const hash = await bcrypt.hash("Examly@123", 10);
     await conn.query("UPDATE examly_db.USER SET password = ?", [hash]);
 
-    console.log("✅ Khởi tạo CSDL examly_db v2.0 hoàn tất!");
-    console.log("   - Giảng viên 1: gv.nguyen@ptit.edu.vn / Examly@123");
-    console.log("   - Giảng viên 2: gv.tran@ptit.edu.vn / Examly@123");
+    console.log("✅ Khởi tạo CSDL examly_db v3.0 hoàn tất!");
+    console.log("   - Giảng viên : gv.nguyen@ptit.edu.vn / Examly@123");
     console.log(
-      "   - Sinh viên 1 : n24dcpt029@student.ptit.edu.vn / Examly@123",
-    );
-    console.log(
-      "   - Sinh viên 2 : n24dccn159@student.ptit.edu.vn / Examly@123",
-    );
-    console.log(
-      "   - Sinh viên 3 : n24dcpt006@student.ptit.edu.vn / Examly@123",
+      "   - Sinh viên  : n24dccn159@student.ptit.edu.vn / Examly@123",
     );
   } catch (err) {
     console.error("❌ Lỗi khởi tạo CSDL:", err);
