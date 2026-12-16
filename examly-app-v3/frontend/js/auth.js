@@ -58,18 +58,18 @@ export function renderAuthScreen(onLoginSuccess) {
           Đăng nhập nhanh Demo (Chấm đồ án CNPM)
         </div>
         <div class="demo-grid">
-          <button type="button" class="demo-btn" data-demo-email="gv.nguyen@ptit.edu.vn">
+          <button type="button" class="demo-btn" data-demo-email="gv.nguyen001@.edu.vn">
             <div>
               <strong><i class="fa-solid fa-chalkboard-user" style="color:var(--primary)"></i> Giảng viên: ThS. Nguyễn Thị Bích Nguyên</strong>
-              <span>gv.nguyen@ptit.edu.vn • 4 lớp, 48 câu hỏi, 5 đề thi</span>
+              <span>gv.nguyen001@ptithcm.edu.vn • 4 lớp, 48 câu hỏi, 5 đề thi</span>
             </div>
             <span class="badge badge-primary">1-Click</span>
           </button>
           
-          <button type="button" class="demo-btn" data-demo-email="n24dccn159@student.ptit.edu.vn">
+          <button type="button" class="demo-btn" data-demo-email="n24dccn159@student.ptithcm.edu.vn">
             <div>
               <strong><i class="fa-solid fa-user-graduate" style="color:var(--info)"></i> Sinh viên: Hồ Hoài Sang (N24DCCN159)</strong>
-              <span>n24dccn159@student.ptit.edu.vn • Đã có lịch sử điểm</span>
+              <span>n24dccn159@student.ptithcm.edu.vn • Đã có lịch sử điểm</span>
             </div>
             <span class="badge badge-info">1-Click</span>
           </button>
