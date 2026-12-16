@@ -2533,11 +2533,13 @@ function openAssignmentModal(existing, exams, classes, onSaved) {
 
   document.getElementById("asg-cancel")?.addEventListener("click", closeModal);
   document.getElementById("asg-save")?.addEventListener("click", async () => {
+    const rawStart = document.getElementById("asg-start").value;
+    const rawEnd = document.getElementById("asg-end").value;
     const payload = {
       exam_id: Number(document.getElementById("asg-exam").value),
       class_id: Number(document.getElementById("asg-class").value),
-      start_time: document.getElementById("asg-start").value,
-      end_time: document.getElementById("asg-end").value,
+      start_time: rawStart ? new Date(rawStart).toISOString() : "",
+      end_time: rawEnd ? new Date(rawEnd).toISOString() : "",
       duration_minutes: Number(document.getElementById("asg-dur").value),
       shuffle_questions: document.getElementById("asg-shuffle").checked,
       show_result_immediately: document.getElementById("asg-show-res").checked,
