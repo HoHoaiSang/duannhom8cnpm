@@ -93,13 +93,14 @@ export function renderAuthScreen(onLoginSuccess) {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Email *</label>
-            <input type="email" class="form-control" id="reg-email" placeholder="_@ptithcm.edu.vn/_@student.ptithcm.edu.vn " required />
+            <input type="email" class="form-control" id="reg-email" placeholder="_@student.ptithcm.edu.vn" required />
           </div>
           <div class="form-group">
             <label class="form-label">MSSV / Mã GV</label>
-            <input type="text" class="form-control" id="reg-code" placeholder="VD: N24DCCN999/GV0099" />
+            <input type="text" class="form-control" id="reg-code" placeholder="N24DCCN999" />
           </div>
         </div>
+      
         <div class="form-group">
           <label class="form-label">Mật khẩu * (tối thiểu 8 ký tự, gồm hoa, thường, số)</label>
           <input type="password" class="form-control" id="reg-password" required />
@@ -285,6 +286,22 @@ export function renderAuthScreen(onLoginSuccess) {
         showToast(err.message, "error");
       }
     });
+  });
+
+  // Register role placeholder toggle
+  document.getElementById("reg-role")?.addEventListener("change", (e) => {
+    const isLecturer = e.target.value === "Lecturer";
+    const emailInput = document.getElementById("reg-email");
+    const codeInput = document.getElementById("reg-code");
+
+    if (emailInput) {
+      emailInput.placeholder = isLecturer
+        ? "_@ptithcm.edu.vn"
+        : "_@student.ptithcm.edu.vn";
+    }
+    if (codeInput) {
+      codeInput.placeholder = isLecturer ? "GV0099" : "N24DCCN999";
+    }
   });
 
   // Register password strength & submit
