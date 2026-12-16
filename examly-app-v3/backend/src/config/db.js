@@ -16,7 +16,7 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 15,
   queueLimit: 0,
-  timezone: "+07:00",
+  timezone: "Z",
   dateStrings: false,
   ...(isRemoteDB && {
     ssl: {
@@ -26,9 +26,14 @@ const pool = mysql.createPool({
   }),
 });
 
+pool.on("connection", (conn) => {
+  conn.query("SET time_zone = '+00:00'");
+});
+
 async function testConnection() {
   try {
     const conn = await pool.getConnection();
+    await conn.query("SET time_zone = '+00:00'");
     console.log(
       "✅ Kết nối MySQL thành công tới CSDL:",
       process.env.DB_NAME || "examly_db",
