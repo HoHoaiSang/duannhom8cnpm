@@ -51,7 +51,7 @@ async function generateUniqueUsername(conn, email) {
   while (true) {
     const [rows] = await conn.query(
       "SELECT user_id FROM USER WHERE username = ?",
-      [candidate]
+      [candidate],
     );
     if (rows.length === 0) return candidate;
     candidate = `${base}${counter++}`;
@@ -63,7 +63,7 @@ async function generateUniqueStudentCode(conn) {
     const code = `N24DCCN${crypto.randomInt(100, 999)}`;
     const [rows] = await conn.query(
       "SELECT user_id FROM USER WHERE student_code = ?",
-      [code]
+      [code],
     );
     if (!rows.length) return code;
   }
@@ -108,9 +108,11 @@ function formatDateTimeSQL(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return null;
   const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(
+    d.getUTCDate(),
+  )} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(
+    d.getUTCSeconds(),
+  )}`;
 }
 
 function parseJsonArray(val) {
