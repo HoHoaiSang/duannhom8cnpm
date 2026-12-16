@@ -13,6 +13,16 @@ const LETTERS = ["A", "B", "C", "D", "E", "F"];
 let roomTimer = null;
 let keyHandler = null;
 
+function parseUtcDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  const str = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(str)) {
+    return new Date(str.replace(" ", "T") + "Z");
+  }
+  return new Date(str);
+}
+
 function cleanupRoomListeners() {
   if (roomTimer) {
     clearInterval(roomTimer);
@@ -73,8 +83,8 @@ export async function openAttemptReviewModal(attemptId) {
           <div class="kpi-body">
             <small>Thí sinh & Trạng thái</small>
             <div style="font-weight:700; font-size:14px;">${esc(a.student_name)} (${esc(
-      a.student_code || "—"
-    )})</div>
+              a.student_code || "—",
+            )})</div>
             <small>${a.status === "Overdue" ? "Quá hạn (Tự động nộp)" : "Đã nộp đúng hạn"}</small>
           </div>
         </div>
@@ -107,8 +117,8 @@ export async function openAttemptReviewModal(attemptId) {
                 q.is_correct
                   ? `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> Chính xác</span>`
                   : q.is_unanswered
-                  ? `<span class="badge badge-muted"><i class="fa-solid fa-minus-circle"></i> Chưa trả lời</span>`
-                  : `<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> Chưa chính xác</span>`
+                    ? `<span class="badge badge-muted"><i class="fa-solid fa-minus-circle"></i> Chưa trả lời</span>`
+                    : `<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> Chưa chính xác</span>`
               }
             </div>
             <p style="font-weight:600; margin-bottom:10px;">${esc(q.content)}</p>
@@ -117,7 +127,8 @@ export async function openAttemptReviewModal(attemptId) {
                 .map((ans, idx) => {
                   let cls = "";
                   if (ans.is_correct) cls = "review-correct";
-                  else if (ans.is_selected && !ans.is_correct) cls = "review-wrong";
+                  else if (ans.is_selected && !ans.is_correct)
+                    cls = "review-wrong";
                   return `
                     <div class="option-card ${cls}" style="cursor:default; padding:10px 13px;">
                       <div class="option-key">${LETTERS[idx] || idx + 1}</div>
@@ -148,7 +159,7 @@ export async function openAttemptReviewModal(attemptId) {
                 : ""
             }
           </div>
-        `
+        `,
           )
           .join("")}
       </div>
@@ -185,7 +196,9 @@ export async function launchExamRoom(assignmentId, onExit) {
 
   let payload;
   try {
-    payload = await api.post("/attempts/start", { assignment_id: assignmentId });
+    payload = await api.post("/attempts/start", {
+      assignment_id: assignmentId,
+    });
   } catch (err) {
     showToast(err.message, "error");
     onExit();
@@ -197,20 +210,36 @@ export async function launchExamRoom(assignmentId, onExit) {
     return;
   }
 
+  const serverTimeDate = parseUtcDate(payload.attempt.server_time);
+  const clockOffsetMs = serverTimeDate
+    ? serverTimeDate.getTime() - Date.now()
+    : 0;
+  const deadlineDate = parseUtcDate(payload.attempt.deadline);
+  const deadlineMs = deadlineDate
+    ? deadlineDate.getTime()
+    : Date.now() +
+      clockOffsetMs +
+      Number(payload.attempt.remaining_seconds || 0) * 1000;
+
+  const initialRemaining = Math.max(
+    0,
+    Math.ceil((deadlineMs - (Date.now() + clockOffsetMs)) / 1000),
+  );
+
   const state = {
     attempt: payload.attempt,
     questions: payload.questions,
     savedAnswers: { ...(payload.saved_answers || {}) },
     flaggedSet: new Set(payload.flagged_question_ids || []),
     currentIdx: 0,
-    remainingSeconds: payload.attempt.remaining_seconds,
+    remainingSeconds: initialRemaining,
     lastSavedText: "Đã đồng bộ với máy chủ",
     submitting: false,
   };
 
   function countAnswered() {
     return state.questions.filter(
-      (q) => (state.savedAnswers[q.question_id] || []).length > 0
+      (q) => (state.savedAnswers[q.question_id] || []).length > 0,
     ).length;
   }
 
@@ -222,15 +251,19 @@ export async function launchExamRoom(assignmentId, onExit) {
       const unanswered = total - answered;
       const flagged = state.flaggedSet.size;
       const warnParts = [];
-      if (unanswered > 0) warnParts.push(`còn <strong>${unanswered} câu chưa trả lời</strong>`);
-      if (flagged > 0) warnParts.push(`có <strong>${flagged} câu đang gắn cờ xem lại</strong>`);
+      if (unanswered > 0)
+        warnParts.push(`còn <strong>${unanswered} câu chưa trả lời</strong>`);
+      if (flagged > 0)
+        warnParts.push(
+          `có <strong>${flagged} câu đang gắn cờ xem lại</strong>`,
+        );
 
       const ok = await confirmDialog({
         title: "Xác nhận nộp bài thi",
         message:
           warnParts.length > 0
             ? `Bạn đã làm <strong>${answered}/${total}</strong> câu, hiện ${warnParts.join(
-                " và "
+                " và ",
               )}. Bạn có chắc chắn muốn nộp bài ngay bây giờ không?`
             : `Bạn đã hoàn thành đủ <strong>${total}/${total}</strong> câu hỏi. Xác nhận nộp bài và chấm điểm?`,
         confirmText: "Nộp bài ngay",
@@ -242,9 +275,12 @@ export async function launchExamRoom(assignmentId, onExit) {
     state.submitting = true;
     cleanupRoomListeners();
     try {
-      const res = await api.post(`/attempts/${state.attempt.attempt_id}/submit`, {
-        auto_submit: autoSubmit,
-      });
+      const res = await api.post(
+        `/attempts/${state.attempt.attempt_id}/submit`,
+        {
+          auto_submit: autoSubmit,
+        },
+      );
       showToast(res.message, autoSubmit ? "warning" : "success");
       renderSubmittedResultScreen(res, onExit);
     } catch (err) {
@@ -269,14 +305,18 @@ export async function launchExamRoom(assignmentId, onExit) {
     renderRoom();
 
     try {
-      const res = await api.put(`/attempts/${state.attempt.attempt_id}/answer`, {
-        question_id: question.question_id,
-        selected_answer_ids: next,
-      });
-      const t = new Date(res.saved_at).toLocaleTimeString("vi-VN");
+      const res = await api.put(
+        `/attempts/${state.attempt.attempt_id}/answer`,
+        {
+          question_id: question.question_id,
+          selected_answer_ids: next,
+        },
+      );
+      const t = parseUtcDate(res.saved_at).toLocaleTimeString("vi-VN");
       state.lastSavedText = `Đã tự động lưu lúc ${t}`;
       const el = document.getElementById("room-save-status");
-      if (el) el.innerHTML = `<i class="fa-solid fa-cloud-check" style="color:var(--success)"></i> ${state.lastSavedText}`;
+      if (el)
+        el.innerHTML = `<i class="fa-solid fa-cloud-check" style="color:var(--success)"></i> ${state.lastSavedText}`;
     } catch (err) {
       if (err.data?.expired) {
         cleanupRoomListeners();
@@ -285,9 +325,11 @@ export async function launchExamRoom(assignmentId, onExit) {
           {
             attempt: state.attempt,
             show_result_immediately: state.attempt.show_result_immediately,
-            result: state.attempt.show_result_immediately ? err.data.result : null,
+            result: state.attempt.show_result_immediately
+              ? err.data.result
+              : null,
           },
-          onExit
+          onExit,
         );
       } else {
         showToast(err.message, "error");
@@ -324,8 +366,8 @@ export async function launchExamRoom(assignmentId, onExit) {
       state.remainingSeconds <= 60
         ? "danger"
         : state.remainingSeconds <= 300
-        ? "warning"
-        : "";
+          ? "warning"
+          : "";
 
     app.innerHTML = `
       <div class="exam-room-shell">
@@ -345,7 +387,7 @@ export async function launchExamRoom(assignmentId, onExit) {
           <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
             <span id="room-save-status" style="font-size:12.5px; color:var(--text-muted);">
               <i class="fa-solid fa-cloud-check" style="color:var(--success)"></i> ${esc(
-                state.lastSavedText
+                state.lastSavedText,
               )}
             </span>
             <div class="timer-pill ${timerClass}" id="room-timer">
@@ -392,16 +434,18 @@ export async function launchExamRoom(assignmentId, onExit) {
                   const isSel = selected.includes(ans.answer_id);
                   return `
                     <div class="option-card ${isSel ? "selected" : ""}" data-answer-id="${
-                    ans.answer_id
-                  }">
+                      ans.answer_id
+                    }">
                       <div class="option-key">${LETTERS[idx] || idx + 1}</div>
                       <div style="flex:1; font-size:14.5px;">${esc(ans.content)}</div>
                       <div style="color:${
                         isSel ? "var(--primary)" : "#cbd5e1"
                       }; font-size:17px;">
                         <i class="fa-${isSel ? "solid" : "regular"} ${
-                    q.question_type === "multiple" ? "fa-square-check" : "fa-circle-check"
-                  }"></i>
+                          q.question_type === "multiple"
+                            ? "fa-square-check"
+                            : "fa-circle-check"
+                        }"></i>
                       </div>
                     </div>
                   `;
@@ -524,7 +568,10 @@ export async function launchExamRoom(assignmentId, onExit) {
   function startCountdown() {
     if (roomTimer) clearInterval(roomTimer);
     roomTimer = setInterval(() => {
-      state.remainingSeconds--;
+      state.remainingSeconds = Math.max(
+        0,
+        Math.ceil((deadlineMs - (Date.now() + clockOffsetMs)) / 1000),
+      );
       const txt = document.getElementById("room-timer-text");
       const pill = document.getElementById("room-timer");
       if (txt) txt.textContent = formatTimer(state.remainingSeconds);
@@ -533,8 +580,8 @@ export async function launchExamRoom(assignmentId, onExit) {
           state.remainingSeconds <= 60
             ? "danger"
             : state.remainingSeconds <= 300
-            ? "warning"
-            : ""
+              ? "warning"
+              : ""
         }`;
       }
       if (state.remainingSeconds <= 0) {
