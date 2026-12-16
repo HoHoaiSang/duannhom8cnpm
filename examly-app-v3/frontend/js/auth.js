@@ -58,7 +58,7 @@ export function renderAuthScreen(onLoginSuccess) {
           Đăng nhập nhanh Demo (Chấm đồ án CNPM)
         </div>
         <div class="demo-grid">
-          <button type="button" class="demo-btn" data-demo-email="gv.nguyen001@.edu.vn">
+          <button type="button" class="demo-btn" data-demo-email="gv.nguyen001@ptithcm.edu.vn">
             <div>
               <strong><i class="fa-solid fa-chalkboard-user" style="color:var(--primary)"></i> Giảng viên: ThS. Nguyễn Thị Bích Nguyên</strong>
               <span>gv.nguyen001@ptithcm.edu.vn • 4 lớp, 48 câu hỏi, 5 đề thi</span>
