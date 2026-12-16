@@ -5,7 +5,15 @@ import { esc, showToast, calcPasswordStrength } from "./ui.js";
 let authMode = "login"; // login | register | forgot
 let forgotStep = 1; // 1: email, 2: otp, 3: new password
 let forgotState = { email: "", otp: "", devOtp: "", cooldown: 0 };
+
+let registerStep = 1; // 1: form thông tin, 2: xác thực otp
+let registerState = { payload: null, devOtp: "", cooldown: 0 };
+
 let cooldownTimer = null;
+
+function generateDemoOtp() {
+  return Math.floor(100000 + Math.random() * 900000).toString();
+}
 
 function renderStrengthHtml(pw) {
   const st = calcPasswordStrength(pw);
@@ -26,7 +34,7 @@ function renderStrengthHtml(pw) {
 
 export function renderAuthScreen(onLoginSuccess) {
   const app = document.getElementById("app");
-  if (cooldownTimer && authMode !== "forgot") {
+  if (cooldownTimer && authMode !== "forgot" && authMode !== "register") {
     clearInterval(cooldownTimer);
     cooldownTimer = null;
   }
@@ -77,44 +85,108 @@ export function renderAuthScreen(onLoginSuccess) {
       </div>
     `;
   } else if (authMode === "register") {
-    bodyHtml = `
-      <form id="register-form">
-        <div class="form-group">
-          <label class="form-label">Vai trò tài khoản *</label>
-          <select class="form-control" id="reg-role">
-            <option value="Student">Sinh viên (Tham gia lớp & Làm bài thi)</option>
-            <option value="Lecturer">Giảng viên (Quản lý lớp, Ngân hàng câu hỏi & Thống kê)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Họ và tên *</label>
-          <input type="text" class="form-control" id="reg-name" placeholder="Nguyễn Văn Tèo" required />
-        </div>
-        <div class="form-row">
+    if (registerStep === 1) {
+      const prev = registerState.payload || {};
+      const isLecturer = prev.role === "Lecturer";
+
+      bodyHtml = `
+        <form id="register-form">
           <div class="form-group">
-            <label class="form-label">Email *</label>
-            <input type="email" class="form-control" id="reg-email" placeholder="_@student.ptithcm.edu.vn" required />
+            <label class="form-label">Vai trò tài khoản *</label>
+            <select class="form-control" id="reg-role">
+              <option value="Student" ${!isLecturer ? "selected" : ""}>Sinh viên (Tham gia lớp & Làm bài thi)</option>
+              <option value="Lecturer" ${isLecturer ? "selected" : ""}>Giảng viên (Quản lý lớp, Ngân hàng câu hỏi & Thống kê)</option>
+            </select>
           </div>
           <div class="form-group">
-            <label class="form-label">MSSV / Mã GV</label>
-            <input type="text" class="form-control" id="reg-code" placeholder="N24DCCN999" />
+            <label class="form-label">Họ và tên *</label>
+            <input type="text" class="form-control" id="reg-name" value="${esc(
+              prev.full_name || "",
+            )}" placeholder="Nguyễn Văn Tèo" required />
           </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Email *</label>
+              <input type="email" class="form-control" id="reg-email" value="${esc(
+                prev.email || "",
+              )}" placeholder="${
+                isLecturer ? "_@ptithcm.edu.vn" : "_@student.ptithcm.edu.vn"
+              }" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">MSSV / Mã GV</label>
+              <input type="text" class="form-control" id="reg-code" value="${esc(
+                prev.student_code || "",
+              )}" placeholder="${isLecturer ? "GV0099" : "N24DCCN999"}" />
+            </div>
+          </div>
+        
+          <div class="form-group">
+            <label class="form-label">Mật khẩu * (tối thiểu 8 ký tự, gồm hoa, thường, số)</label>
+            <input type="password" class="form-control" id="reg-password" value="${esc(
+              prev.password || "",
+            )}" required />
+            <div class="pw-strength" id="reg-pw-strength">${renderStrengthHtml(
+              prev.password || "",
+            )}</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Xác nhận mật khẩu *</label>
+            <input type="password" class="form-control" id="reg-confirm" value="${esc(
+              prev.confirm_password || "",
+            )}" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full">
+            <i class="fa-solid fa-paper-plane"></i> Tiếp tục & Nhận mã OTP
+          </button>
+        </form>
+      `;
+    } else {
+      bodyHtml = `
+        <div style="margin-bottom:14px;">
+          <button type="button" class="btn btn-ghost btn-sm" id="back-to-reg-step1">
+            <i class="fa-solid fa-arrow-left"></i> Quay lại sửa thông tin
+          </button>
         </div>
-      
-        <div class="form-group">
-          <label class="form-label">Mật khẩu * (tối thiểu 8 ký tự, gồm hoa, thường, số)</label>
-          <input type="password" class="form-control" id="reg-password" required />
-          <div class="pw-strength" id="reg-pw-strength">${renderStrengthHtml("")}</div>
+        <h3 style="font-size:17px; margin-bottom:6px;">Xác thực Email đăng ký</h3>
+        <p style="font-size:13px; color:var(--text-muted); margin-bottom:16px;">
+          Bước 2/2: Nhập mã OTP 6 số vừa gửi tới email của bạn để hoàn tất tạo tài khoản.
+        </p>
+
+        <div class="otp-banner">
+          <i class="fa-solid fa-envelope-open-text"></i>
+          <strong>Chế độ Demo (OTP giả lập):</strong> Mã OTP đăng ký của bạn là
+          <span class="otp-code-pill">${esc(registerState.devOtp)}</span>
         </div>
-        <div class="form-group">
-          <label class="form-label">Xác nhận mật khẩu *</label>
-          <input type="password" class="form-control" id="reg-confirm" required />
-        </div>
-        <button type="submit" class="btn btn-primary btn-full">
-          <i class="fa-solid fa-user-plus"></i> Tạo tài khoản Examly
-        </button>
-      </form>
-    `;
+
+        <form id="register-otp-form">
+          <div class="form-group">
+            <label class="form-label">Email đăng ký nhận OTP</label>
+            <input type="email" class="form-control" value="${esc(
+              registerState.payload?.email || "",
+            )}" disabled />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Mã xác thực OTP (6 chữ số)</label>
+            <input type="text" maxlength="6" class="form-control" id="reg-otp" placeholder="Nhập 6 chữ số..." style="letter-spacing:4px; font-weight:700; text-align:center; font-size:18px;" required />
+          </div>
+          <div style="display:flex; gap:10px;">
+            <button type="button" class="btn btn-secondary" id="resend-reg-otp-btn" ${
+              registerState.cooldown > 0 ? "disabled" : ""
+            }>
+              ${
+                registerState.cooldown > 0
+                  ? `Gửi lại (${registerState.cooldown}s)`
+                  : "Gửi lại OTP"
+              }
+            </button>
+            <button type="submit" class="btn btn-primary" style="flex:1;">
+              <i class="fa-solid fa-user-plus"></i> Xác nhận & Tạo tài khoản
+            </button>
+          </div>
+        </form>
+      `;
+    }
   } else {
     // Forgot Password 3-step flow (BM03)
     bodyHtml = `
@@ -242,6 +314,8 @@ export function renderAuthScreen(onLoginSuccess) {
   });
   document.getElementById("tab-register")?.addEventListener("click", () => {
     authMode = "register";
+    registerStep = 1;
+    registerState = { payload: null, devOtp: "", cooldown: 0 };
     renderAuthScreen(onLoginSuccess);
   });
   document.getElementById("go-forgot")?.addEventListener("click", (e) => {
@@ -304,26 +378,81 @@ export function renderAuthScreen(onLoginSuccess) {
     }
   });
 
-  // Register password strength & submit
+  // Register Step 1: password strength & chuyển sang bước nhập OTP
   document.getElementById("reg-password")?.addEventListener("input", (e) => {
     const box = document.getElementById("reg-pw-strength");
     if (box) box.innerHTML = renderStrengthHtml(e.target.value);
   });
 
+  document.getElementById("register-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const payload = {
+      role: document.getElementById("reg-role").value,
+      full_name: document.getElementById("reg-name").value.trim(),
+      email: document.getElementById("reg-email").value.trim(),
+      student_code: document.getElementById("reg-code").value.trim(),
+      password: document.getElementById("reg-password").value,
+      confirm_password: document.getElementById("reg-confirm").value,
+    };
+
+    if (payload.password !== payload.confirm_password) {
+      showToast("Mật khẩu xác nhận không khớp!", "error");
+      return;
+    }
+    if (payload.password.length < 8) {
+      showToast("Mật khẩu phải có tối thiểu 8 ký tự!", "error");
+      return;
+    }
+
+    registerState.payload = payload;
+    registerState.devOtp = generateDemoOtp();
+    registerState.cooldown = 60;
+    registerStep = 2;
+    startCooldown(registerState, "resend-reg-otp-btn");
+    showToast(`Đã gửi mã OTP xác thực tới ${payload.email}`, "success");
+    renderAuthScreen(onLoginSuccess);
+  });
+
+  // Register Step 2: quay lại sửa thông tin, gửi lại OTP & xác thực tạo tài khoản
   document
-    .getElementById("register-form")
+    .getElementById("back-to-reg-step1")
+    ?.addEventListener("click", () => {
+      if (cooldownTimer) {
+        clearInterval(cooldownTimer);
+        cooldownTimer = null;
+      }
+      registerStep = 1;
+      renderAuthScreen(onLoginSuccess);
+    });
+
+  document
+    .getElementById("resend-reg-otp-btn")
+    ?.addEventListener("click", () => {
+      registerState.devOtp = generateDemoOtp();
+      registerState.cooldown = 60;
+      startCooldown(registerState, "resend-reg-otp-btn");
+      showToast("Đã gửi lại mã OTP đăng ký mới!", "success");
+      renderAuthScreen(onLoginSuccess);
+    });
+
+  document
+    .getElementById("register-otp-form")
     ?.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const enteredOtp = document.getElementById("reg-otp").value.trim();
+      if (enteredOtp !== registerState.devOtp) {
+        showToast("Mã OTP không chính xác! Vui lòng kiểm tra lại.", "error");
+        return;
+      }
+
       try {
-        const payload = {
-          role: document.getElementById("reg-role").value,
-          full_name: document.getElementById("reg-name").value.trim(),
-          email: document.getElementById("reg-email").value.trim(),
-          student_code: document.getElementById("reg-code").value.trim(),
-          password: document.getElementById("reg-password").value,
-          confirm_password: document.getElementById("reg-confirm").value,
-        };
-        const data = await api.post("/auth/register", payload);
+        const data = await api.post("/auth/register", registerState.payload);
+        if (cooldownTimer) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+        }
+        registerStep = 1;
+        registerState = { payload: null, devOtp: "", cooldown: 0 };
         store.setAuth(data.token, data.user);
         showToast(data.message, "success");
         onLoginSuccess();
@@ -344,7 +473,7 @@ export function renderAuthScreen(onLoginSuccess) {
         forgotState.devOtp = data.dev_otp || "";
         forgotState.cooldown = data.resend_cooldown_seconds || 60;
         forgotStep = 2;
-        startOtpCooldown(onLoginSuccess);
+        startCooldown(forgotState, "resend-otp-btn");
         showToast(data.message, "success");
         renderAuthScreen(onLoginSuccess);
       } catch (err) {
@@ -381,7 +510,7 @@ export function renderAuthScreen(onLoginSuccess) {
         });
         forgotState.devOtp = data.dev_otp || "";
         forgotState.cooldown = data.resend_cooldown_seconds || 60;
-        startOtpCooldown(onLoginSuccess);
+        startCooldown(forgotState, "resend-otp-btn");
         showToast("Đã gửi lại mã OTP mới!", "success");
         renderAuthScreen(onLoginSuccess);
       } catch (err) {
@@ -416,17 +545,17 @@ export function renderAuthScreen(onLoginSuccess) {
     });
 }
 
-function startOtpCooldown(onLoginSuccess) {
+function startCooldown(stateObj, buttonId) {
   if (cooldownTimer) clearInterval(cooldownTimer);
   cooldownTimer = setInterval(() => {
-    if (forgotState.cooldown > 0) {
-      forgotState.cooldown--;
-      const btn = document.getElementById("resend-otp-btn");
+    if (stateObj.cooldown > 0) {
+      stateObj.cooldown--;
+      const btn = document.getElementById(buttonId);
       if (btn) {
-        btn.disabled = forgotState.cooldown > 0;
+        btn.disabled = stateObj.cooldown > 0;
         btn.textContent =
-          forgotState.cooldown > 0
-            ? `Gửi lại (${forgotState.cooldown}s)`
+          stateObj.cooldown > 0
+            ? `Gửi lại (${stateObj.cooldown}s)`
             : "Gửi lại OTP";
       }
     } else {
