@@ -15,11 +15,8 @@ const OTP_MINUTES = Number(process.env.OTP_EXPIRE_MINUTES || 5);
 const DEMO_SHOW_OTP = String(process.env.DEMO_SHOW_OTP || "true") === "true";
 
 const DEMO_ACCOUNTS = [
-  "gv.nguyen@ptit.edu.vn",
-  "gv.tran@ptit.edu.vn",
-  "n24dcpt029@student.ptit.edu.vn",
-  "n24dccn159@student.ptit.edu.vn",
-  "n24dcpt006@student.ptit.edu.vn",
+  "gv.nguyen001@ptithcm.edu.vn",
+  "n24dccn159@student.ptithcm.edu.vn",
 ];
 
 function signUserToken(user) {
