@@ -1,13 +1,22 @@
 const { pool } = require("../config/db");
 const { seededShuffle, parseJsonArray } = require("../utils/helpers");
-const { gradeAndFinalizeAttempt, extractSelectedAnswerSet } = require("../utils/grading");
+const {
+  gradeAndFinalizeAttempt,
+  extractSelectedAnswerSet,
+} = require("../utils/grading");
 const { parsePositiveInt } = require("../middleware/validate");
 
 const NETWORK_GRACE_SECONDS = 5;
 
+function toIsoUtc(value) {
+  if (!value) return null;
+  const d = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 function computeDeadline(attemptStart, durationMinutes, assignmentEnd) {
   const byDuration = new Date(
-    new Date(attemptStart).getTime() + Number(durationMinutes) * 60 * 1000
+    new Date(attemptStart).getTime() + Number(durationMinutes) * 60 * 1000,
   );
   const byAssignment = new Date(assignmentEnd);
   return byDuration < byAssignment ? byDuration : byAssignment;
@@ -29,7 +38,7 @@ exports.startAttempt = async (req, res) => {
        JOIN SUBJECT s ON s.subject_id = e.subject_id
        JOIN CLASS c ON c.class_id = ea.class_id
        WHERE ea.assignment_id = ?`,
-      [assignmentId]
+      [assignmentId],
     );
     if (!asgRows.length) {
       return res.status(404).json({ message: "Ca thi không tồn tại." });
@@ -39,7 +48,7 @@ exports.startAttempt = async (req, res) => {
     // Kiểm tra sinh viên thuộc lớp
     const [enr] = await conn.query(
       "SELECT 1 FROM ENROLLMENT WHERE class_id = ? AND user_id = ?",
-      [asg.class_id, req.user.user_id]
+      [asg.class_id, req.user.user_id],
     );
     if (!enr.length) {
       return res
@@ -50,7 +59,7 @@ exports.startAttempt = async (req, res) => {
     // Tìm attempt đã có (nếu đang làm dở hoặc đã nộp)
     const [existingRows] = await conn.query(
       "SELECT * FROM EXAM_ATTEMPT WHERE user_id = ? AND assignment_id = ?",
-      [req.user.user_id, assignmentId]
+      [req.user.user_id, assignmentId],
     );
 
     const now = new Date();
@@ -58,9 +67,7 @@ exports.startAttempt = async (req, res) => {
 
     if (!attempt) {
       if (asg.status !== "OPEN") {
-        return res
-          .status(400)
-          .json({ message: "Ca thi đã đóng hoặc bị hủy." });
+        return res.status(400).json({ message: "Ca thi đã đóng hoặc bị hủy." });
       }
       if (now < new Date(asg.start_time)) {
         return res.status(400).json({
@@ -75,12 +82,12 @@ exports.startAttempt = async (req, res) => {
 
       const [ins] = await conn.query(
         `INSERT INTO EXAM_ATTEMPT (user_id, exam_id, assignment_id, class_id, start_time, status)
-         VALUES (?, ?, ?, ?, NOW(), 'In Progress')`,
-        [req.user.user_id, asg.exam_id, assignmentId, asg.class_id]
+         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), 'In Progress')`,
+        [req.user.user_id, asg.exam_id, assignmentId, asg.class_id],
       );
       const [created] = await conn.query(
         "SELECT * FROM EXAM_ATTEMPT WHERE attempt_id = ?",
-        [ins.insertId]
+        [ins.insertId],
       );
       attempt = created[0];
     }
@@ -89,11 +96,15 @@ exports.startAttempt = async (req, res) => {
     if (attempt.status !== "In Progress") {
       const [resRows] = await conn.query(
         "SELECT * FROM RESULT WHERE attempt_id = ?",
-        [attempt.attempt_id]
+        [attempt.attempt_id],
       );
       return res.json({
         already_completed: true,
-        attempt,
+        attempt: {
+          ...attempt,
+          start_time: toIsoUtc(attempt.start_time),
+          end_time: toIsoUtc(attempt.end_time),
+        },
         show_result_immediately: Boolean(asg.show_result_immediately),
         result: asg.show_result_immediately ? resRows[0] || null : null,
       });
@@ -103,19 +114,22 @@ exports.startAttempt = async (req, res) => {
     const deadline = computeDeadline(
       attempt.start_time,
       asg.duration_minutes,
-      asg.end_time
+      asg.end_time,
     );
-    const remainingSeconds = Math.floor((deadline.getTime() - now.getTime()) / 1000);
+    const remainingSeconds = Math.floor(
+      (deadline.getTime() - now.getTime()) / 1000,
+    );
 
     if (remainingSeconds <= 0) {
       const finalized = await gradeAndFinalizeAttempt(
         attempt.attempt_id,
-        "Overdue"
+        "Overdue",
       );
       return res.json({
         already_completed: true,
         auto_submitted: true,
-        message: "Thời gian làm bài đã hết. Hệ thống đã tự động thu bài và chấm điểm.",
+        message:
+          "Thời gian làm bài đã hết. Hệ thống đã tự động thu bài và chấm điểm.",
         attempt: finalized.attempt,
         show_result_immediately: Boolean(asg.show_result_immediately),
         result: asg.show_result_immediately ? finalized.result : null,
@@ -130,7 +144,7 @@ exports.startAttempt = async (req, res) => {
        JOIN CHAPTER ch ON ch.chapter_id = q.chapter_id
        WHERE ed.exam_id = ?
        ORDER BY ed.question_order ASC`,
-      [asg.exam_id]
+      [asg.exam_id],
     );
 
     const orderedQuestions = asg.shuffle_questions
@@ -145,7 +159,7 @@ exports.startAttempt = async (req, res) => {
          FROM ANSWER
          WHERE question_id IN (?)
          ORDER BY answer_order ASC, answer_id ASC`,
-        [qIds]
+        [qIds],
       );
       for (const a of ansRows) {
         if (!ansMap.has(a.question_id)) ansMap.set(a.question_id, []);
@@ -158,7 +172,7 @@ exports.startAttempt = async (req, res) => {
       `SELECT question_id, selected_answer_id, selected_answer_ids, is_flagged
        FROM ATTEMPT_DETAIL
        WHERE attempt_id = ?`,
-      [attempt.attempt_id]
+      [attempt.attempt_id],
     );
     const savedAnswers = {};
     const flaggedIds = [];
@@ -181,7 +195,8 @@ exports.startAttempt = async (req, res) => {
         duration_minutes: asg.duration_minutes,
         shuffle_questions: Boolean(asg.shuffle_questions),
         show_result_immediately: Boolean(asg.show_result_immediately),
-        start_time: attempt.start_time,
+        start_time: toIsoUtc(attempt.start_time),
+        server_time: now.toISOString(),
         deadline: deadline.toISOString(),
         remaining_seconds: remainingSeconds,
       },
@@ -207,7 +222,9 @@ exports.saveAnswer = async (req, res) => {
   const questionId = parsePositiveInt(req.body?.question_id);
 
   if (!attemptId || !questionId) {
-    return res.status(400).json({ message: "Thiếu mã lượt thi hoặc mã câu hỏi." });
+    return res
+      .status(400)
+      .json({ message: "Thiếu mã lượt thi hoặc mã câu hỏi." });
   }
 
   let selectedIds = [];
@@ -226,7 +243,7 @@ exports.saveAnswer = async (req, res) => {
        FROM EXAM_ATTEMPT atp
        JOIN EXAM_ASSIGNMENT ea ON ea.assignment_id = atp.assignment_id
        WHERE atp.attempt_id = ? AND atp.user_id = ?`,
-      [attemptId, req.user.user_id]
+      [attemptId, req.user.user_id],
     );
     if (!rows.length) {
       return res.status(404).json({ message: "Không tìm thấy lượt làm bài." });
@@ -242,14 +259,15 @@ exports.saveAnswer = async (req, res) => {
     const deadline = computeDeadline(
       atp.start_time,
       atp.duration_minutes,
-      atp.assignment_end_time
+      atp.assignment_end_time,
     );
     const now = new Date();
     if (now.getTime() > deadline.getTime() + NETWORK_GRACE_SECONDS * 1000) {
       const finalized = await gradeAndFinalizeAttempt(attemptId, "Overdue");
       return res.status(409).json({
         expired: true,
-        message: "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.",
+        message:
+          "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.",
         result: finalized.result,
       });
     }
@@ -258,7 +276,7 @@ exports.saveAnswer = async (req, res) => {
     if (selectedIds.length > 0) {
       const [validAns] = await pool.query(
         "SELECT answer_id FROM ANSWER WHERE question_id = ? AND answer_id IN (?)",
-        [questionId, selectedIds]
+        [questionId, selectedIds],
       );
       if (validAns.length !== selectedIds.length) {
         return res
@@ -274,8 +292,8 @@ exports.saveAnswer = async (req, res) => {
        ON DUPLICATE KEY UPDATE
          selected_answer_id = VALUES(selected_answer_id),
          selected_answer_ids = VALUES(selected_answer_ids),
-         updated_at = CURRENT_TIMESTAMP`,
-      [attemptId, questionId, primaryAnswerId, JSON.stringify(selectedIds)]
+         updated_at = UTC_TIMESTAMP()`,
+      [attemptId, questionId, primaryAnswerId, JSON.stringify(selectedIds)],
     );
 
     res.json({
@@ -297,13 +315,15 @@ exports.toggleFlag = async (req, res) => {
   const isFlagged = Boolean(req.body?.is_flagged);
 
   if (!attemptId || !questionId) {
-    return res.status(400).json({ message: "Thiếu mã lượt thi hoặc mã câu hỏi." });
+    return res
+      .status(400)
+      .json({ message: "Thiếu mã lượt thi hoặc mã câu hỏi." });
   }
 
   try {
     const [rows] = await pool.query(
       "SELECT attempt_id, status FROM EXAM_ATTEMPT WHERE attempt_id = ? AND user_id = ?",
-      [attemptId, req.user.user_id]
+      [attemptId, req.user.user_id],
     );
     if (!rows.length) {
       return res.status(404).json({ message: "Không tìm thấy lượt làm bài." });
@@ -317,8 +337,8 @@ exports.toggleFlag = async (req, res) => {
        VALUES (?, ?, NULL, '[]', ?)
        ON DUPLICATE KEY UPDATE
          is_flagged = VALUES(is_flagged),
-         updated_at = CURRENT_TIMESTAMP`,
-      [attemptId, questionId, isFlagged]
+         updated_at = UTC_TIMESTAMP()`,
+      [attemptId, questionId, isFlagged],
     );
 
     res.json({
@@ -348,7 +368,7 @@ exports.submitAttempt = async (req, res) => {
        FROM EXAM_ATTEMPT atp
        JOIN EXAM_ASSIGNMENT ea ON ea.assignment_id = atp.assignment_id
        WHERE atp.attempt_id = ? AND atp.user_id = ?`,
-      [attemptId, req.user.user_id]
+      [attemptId, req.user.user_id],
     );
     if (!rows.length) {
       return res.status(404).json({ message: "Không tìm thấy lượt làm bài." });
@@ -358,7 +378,7 @@ exports.submitAttempt = async (req, res) => {
     const deadline = computeDeadline(
       atp.start_time,
       atp.duration_minutes,
-      atp.assignment_end_time
+      atp.assignment_end_time,
     );
     const isOverdue =
       autoSubmit ||
@@ -400,7 +420,7 @@ exports.getMyHistory = async (req, res) => {
        LEFT JOIN RESULT r ON r.attempt_id = atp.attempt_id
        WHERE atp.user_id = ? AND atp.status <> 'In Progress'
        ORDER BY atp.end_time DESC, atp.attempt_id DESC`,
-      [req.user.user_id]
+      [req.user.user_id],
     );
 
     const history = rows.map((h) => {
@@ -410,13 +430,17 @@ exports.getMyHistory = async (req, res) => {
           ? Math.max(
               1,
               Math.round(
-                (new Date(h.end_time).getTime() - new Date(h.start_time).getTime()) /
-                  1000
-              )
+                (new Date(h.end_time).getTime() -
+                  new Date(h.start_time).getTime()) /
+                  1000,
+              ),
             )
           : null;
       return {
         ...h,
+        start_time: toIsoUtc(h.start_time),
+        end_time: toIsoUtc(h.end_time),
+        graded_at: toIsoUtc(h.graded_at),
         show_result_immediately: show,
         duration_used_seconds: durSeconds,
         total_score: show ? h.total_score : null,
@@ -455,7 +479,7 @@ exports.getAttemptReview = async (req, res) => {
        JOIN USER u ON u.user_id = atp.user_id
        LEFT JOIN RESULT r ON r.attempt_id = atp.attempt_id
        WHERE atp.attempt_id = ?`,
-      [attemptId]
+      [attemptId],
     );
     if (!rows.length) {
       return res.status(404).json({ message: "Không tìm thấy bài thi." });
@@ -492,7 +516,7 @@ exports.getAttemptReview = async (req, res) => {
        JOIN CHAPTER ch ON ch.chapter_id = q.chapter_id
        WHERE ed.exam_id = ?
        ORDER BY ed.question_order ASC`,
-      [info.exam_id]
+      [info.exam_id],
     );
 
     const orderedQuestions = info.shuffle_questions
@@ -504,7 +528,7 @@ exports.getAttemptReview = async (req, res) => {
     if (qIds.length > 0) {
       const [ansRows] = await pool.query(
         "SELECT * FROM ANSWER WHERE question_id IN (?) ORDER BY answer_order ASC, answer_id ASC",
-        [qIds]
+        [qIds],
       );
       for (const a of ansRows) {
         if (!ansMap.has(a.question_id)) ansMap.set(a.question_id, []);
@@ -517,7 +541,7 @@ exports.getAttemptReview = async (req, res) => {
 
     const [detailRows] = await pool.query(
       "SELECT * FROM ATTEMPT_DETAIL WHERE attempt_id = ?",
-      [attemptId]
+      [attemptId],
     );
     const detailMap = new Map();
     for (const d of detailRows) {
@@ -530,7 +554,7 @@ exports.getAttemptReview = async (req, res) => {
     const reviewQuestions = orderedQuestions.map((q, idx) => {
       const answers = ansMap.get(q.question_id) || [];
       const correctIds = new Set(
-        answers.filter((a) => a.is_correct).map((a) => Number(a.answer_id))
+        answers.filter((a) => a.is_correct).map((a) => Number(a.answer_id)),
       );
       const det = detailMap.get(q.question_id) || {
         selected: new Set(),
@@ -569,8 +593,8 @@ exports.getAttemptReview = async (req, res) => {
         student_name: info.student_name,
         student_code: info.student_code,
         student_email: info.student_email,
-        start_time: info.start_time,
-        end_time: info.end_time,
+        start_time: toIsoUtc(info.start_time),
+        end_time: toIsoUtc(info.end_time),
         status: info.status,
         duration_minutes: info.duration_minutes,
         total_score: info.total_score,
