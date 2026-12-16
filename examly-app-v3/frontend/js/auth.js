@@ -38,7 +38,7 @@ export function renderAuthScreen(onLoginSuccess) {
       <form id="login-form">
         <div class="form-group">
           <label class="form-label">Email hoặc Tên đăng nhập</label>
-          <input type="text" class="form-control" id="login-email" placeholder="vd: gv.nguyen@ptit.edu.vn" required />
+          <input type="text" class="form-control" id="login-email" placeholder="vd: gv.teo099@ptithcm.edu.vn" required />
         </div>
         <div class="form-group">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -88,16 +88,16 @@ export function renderAuthScreen(onLoginSuccess) {
         </div>
         <div class="form-group">
           <label class="form-label">Họ và tên *</label>
-          <input type="text" class="form-control" id="reg-name" placeholder="Nguyễn Văn A" required />
+          <input type="text" class="form-control" id="reg-name" placeholder="Nguyễn Văn Tèo" required />
         </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Email *</label>
-            <input type="email" class="form-control" id="reg-email" placeholder="sv@student.ptit.edu.vn" required />
+            <input type="email" class="form-control" id="reg-email" placeholder="_@ptithcm.edu.vn/_@student.ptithcm.edu.vn " required />
           </div>
           <div class="form-group">
             <label class="form-label">MSSV / Mã GV</label>
-            <input type="text" class="form-control" id="reg-code" placeholder="VD: N24DCCN001" />
+            <input type="text" class="form-control" id="reg-code" placeholder="VD: N24DCCN999/GV0099" />
           </div>
         </div>
         <div class="form-group">
