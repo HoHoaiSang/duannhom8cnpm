@@ -53,7 +53,7 @@ const STUDENT_EMAIL_RE =
 const LECTURER_EMAIL_RE =
   /^gv\.([a-z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})@ptithcm\.edu\.vn$/;
 const STUDENT_CODE_RE = /^N(\d+)([A-Z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
-const LECTURER_CODE_RE = /^GV(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
+const LECTURER_CODE_RE = /^GV0(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
 
 function validateRegisterIdentity({ role, full_name, email, student_code }) {
   const name = String(full_name || "").trim();
@@ -92,9 +92,9 @@ function validateRegisterIdentity({ role, full_name, email, student_code }) {
     if (emailMatch[1] !== lastWord) {
       return `Tên trong email ("${emailMatch[1]}") phải viết thường không dấu và trùng với từ cuối của Họ và tên ("${lastWord}")!`;
     }
-    const expectedCode = `GV${emailMatch[2]}`;
+    const expectedCode = `GV0${emailMatch[2]}`;
     if (!LECTURER_CODE_RE.test(code)) {
-      return `Mã giảng viên sai định dạng! Mẫu đúng: GV + số 001–999 (vd: ${expectedCode}).`;
+      return `Mã giảng viên sai định dạng! Mẫu đúng: GV0001–GV0999 (vd: ${expectedCode}).`;
     }
     if (code !== expectedCode) {
       return `Mã giảng viên bắt buộc phải khớp với email (phải là ${expectedCode})!`;
