@@ -313,6 +313,8 @@ export function renderAuthScreen(onLoginSuccess) {
     renderAuthScreen(onLoginSuccess);
   });
   document.getElementById("tab-register")?.addEventListener("click", () => {
+    // showToast("Không còn trong thời gian đăng kí", "warning");
+    // return;
     authMode = "register";
     registerStep = 1;
     registerState = { payload: null, devOtp: "", cooldown: 0 };
