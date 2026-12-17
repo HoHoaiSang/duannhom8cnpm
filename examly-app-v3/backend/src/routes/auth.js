@@ -10,6 +10,7 @@ router.post("/demo-login", authController.demoLogin);
 router.post("/forgot-password", authController.forgotPassword);
 router.post("/verify-otp", authController.verifyOtp);
 router.post("/reset-password", authController.resetPassword);
+router.post("/check-register", authController.checkRegister);
 
 router.get("/me", requireAuth, authController.getMe);
 router.put("/profile", requireAuth, authController.updateProfile);
