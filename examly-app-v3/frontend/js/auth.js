@@ -171,8 +171,8 @@ export function renderAuthScreen(onLoginSuccess) {
               prev.full_name || "",
             )}" placeholder="Nguyễn Văn Tèo" required />
           </div>
-          <div class="form-row">
-            <div class="form-group">
+          <div class="form-row form-row-email-code">
+            <div class="form-group" >
               <label class="form-label">Email *</label>
               <input type="email" class="form-control" id="reg-email" value="${esc(
                 prev.email || "",
