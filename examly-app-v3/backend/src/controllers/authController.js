@@ -105,6 +105,86 @@ function validateRegisterIdentity({ role, full_name, email, student_code }) {
   return "Vai trò tài khoản không hợp lệ!";
 }
 
+function getCodeDuplicateMessage(role) {
+  if (role === "Lecturer") return "Mã GV này đã có tài khoản";
+  if (role === "Student") return "MSSV này đã có tài khoản";
+  return "Mã GV/MSSV này đã có tài khoản";
+}
+
+function getLecturerCodeDigits(role, cleanCode) {
+  if (role !== "Lecturer") return null;
+  const match = String(cleanCode || "").match(LECTURER_CODE_RE);
+  return match ? match[1] : null;
+}
+
+async function findExistingRegisterRows(db, cleanEmail, cleanCode, role) {
+  const lecturerDigits = getLecturerCodeDigits(role, cleanCode);
+  if (lecturerDigits) {
+    const emailLikePattern = `gv.%${lecturerDigits}@ptithcm.edu.vn`;
+    const [rows] = await db.query(
+      `SELECT email, student_code FROM USER
+       WHERE LOWER(TRIM(email)) = LOWER(?)
+          OR UPPER(TRIM(student_code)) = UPPER(?)
+          OR LOWER(TRIM(email)) LIKE ?`,
+      [cleanEmail, cleanCode, emailLikePattern],
+    );
+    return rows;
+  }
+
+  const [rows] = await db.query(
+    `SELECT email, student_code FROM USER
+     WHERE LOWER(TRIM(email)) = LOWER(?)
+        OR UPPER(TRIM(student_code)) = UPPER(?)`,
+    [cleanEmail, cleanCode],
+  );
+  return rows;
+}
+
+function getDuplicateRegisterMessage(
+  existingRows,
+  cleanEmail,
+  cleanCode,
+  role,
+) {
+  if (!existingRows.length) return null;
+
+  const emailTaken = existingRows.some(
+    (u) =>
+      String(u.email || "")
+        .trim()
+        .toLowerCase() === cleanEmail,
+  );
+  if (emailTaken) {
+    return "Email này đã có tài khoản";
+  }
+
+  const codeTaken = existingRows.some(
+    (u) =>
+      String(u.student_code || "")
+        .trim()
+        .toUpperCase() === cleanCode,
+  );
+  if (codeTaken) {
+    return getCodeDuplicateMessage(role);
+  }
+
+  const lecturerDigits = getLecturerCodeDigits(role, cleanCode);
+  if (lecturerDigits) {
+    const lecturerEmailNumTaken = existingRows.some((u) => {
+      const em = String(u.email || "")
+        .trim()
+        .toLowerCase();
+      const match = em.match(LECTURER_EMAIL_RE);
+      return Boolean(match && match[2] === lecturerDigits);
+    });
+    if (lecturerEmailNumTaken) {
+      return "Mã GV này đã có tài khoản";
+    }
+  }
+
+  return null;
+}
+
 // POST /api/auth/check-register (Kiểm tra định dạng & trùng tài khoản ngay từ Bước 1)
 exports.checkRegister = async (req, res) => {
   // Bỏ dấu // dòng dưới để tạm khóa đăng ký từ phía backend:
@@ -132,15 +212,24 @@ exports.checkRegister = async (req, res) => {
     return res.status(400).json({ message: identityError });
   }
 
+  const cleanEmail = rawEmail.toLowerCase();
+  const cleanCode = rawCode.toUpperCase();
+
   try {
-    const [existing] = await pool.query(
-      "SELECT user_id FROM USER WHERE LOWER(TRIM(email)) = LOWER(?) OR UPPER(TRIM(student_code)) = UPPER(?) LIMIT 1",
-      [rawEmail.toLowerCase(), rawCode.toUpperCase()],
+    const existing = await findExistingRegisterRows(
+      pool,
+      cleanEmail,
+      cleanCode,
+      role,
     );
-    if (existing.length > 0) {
-      return res
-        .status(409)
-        .json({ ok: false, message: "Đã có tài khoản này" });
+    const dupMessage = getDuplicateRegisterMessage(
+      existing,
+      cleanEmail,
+      cleanCode,
+      role,
+    );
+    if (dupMessage) {
+      return res.status(409).json({ ok: false, message: dupMessage });
     }
 
     res.json({
@@ -229,15 +318,21 @@ exports.register = async (req, res) => {
   try {
     await conn.beginTransaction();
 
-    const [existing] = await conn.query(
-      "SELECT user_id FROM USER WHERE LOWER(TRIM(email)) = LOWER(?) OR UPPER(TRIM(student_code)) = UPPER(?) LIMIT 1",
-      [cleanEmail, cleanCode],
+    const existing = await findExistingRegisterRows(
+      conn,
+      cleanEmail,
+      cleanCode,
+      role,
     );
-    if (existing.length > 0) {
+    const dupMessage = getDuplicateRegisterMessage(
+      existing,
+      cleanEmail,
+      cleanCode,
+      role,
+    );
+    if (dupMessage) {
       await conn.rollback();
-      return res
-        .status(409)
-        .json({ ok: false, message: "Đã có tài khoản này" });
+      return res.status(409).json({ ok: false, message: dupMessage });
     }
 
     const username = await generateUniqueUsername(conn, cleanEmail);
@@ -274,9 +369,22 @@ exports.register = async (req, res) => {
   } catch (err) {
     await conn.rollback();
     if (err.code === "ER_DUP_ENTRY") {
-      return res
-        .status(409)
-        .json({ ok: false, message: "Đã có tài khoản này" });
+      const errMsg = String(err.sqlMessage || err.message || "").toLowerCase();
+      const keyPart = errMsg.split("for key")[1] || errMsg;
+      if (keyPart.includes("email")) {
+        return res
+          .status(409)
+          .json({ ok: false, message: "Email này đã có tài khoản" });
+      }
+      if (keyPart.includes("student_code")) {
+        return res
+          .status(409)
+          .json({ ok: false, message: getCodeDuplicateMessage(role) });
+      }
+      return res.status(409).json({
+        ok: false,
+        message: "Email hoặc Mã GV/MSSV này đã có tài khoản",
+      });
     }
     console.error("Register error:", err);
     res.status(500).json({ message: "Lỗi hệ thống khi đăng ký tài khoản." });
