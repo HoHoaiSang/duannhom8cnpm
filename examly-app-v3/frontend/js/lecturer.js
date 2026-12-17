@@ -473,10 +473,10 @@ async function renderClasses(container, navigate) {
                     )}</div>
                   </div>
                   <div style="font-size:13px; color:var(--text-muted); display:flex; flex-direction:column; gap:4px;">
-                    <div><i class="fa-regular fa-clock"></i> ${esc(c.schedule_text || "Chưa thiết lập lịch học")}</div>
+                    <div><i class="fa-regular fa-clock"></i> ${esc(c.schedule || "Chưa thiết lập lịch học")}</div>
                     <div>
-                      <i class="fa-solid fa-users"></i> Sĩ số: <strong>${c.student_count}</strong> SV •
-                      <i class="fa-solid fa-file-pen"></i> Ca thi: <strong>${c.assignment_count}</strong>
+                      <i class="fa-solid fa-users"></i> Sĩ số: <strong>${c.student_count ?? 0}</strong> SV •
+                      <i class="fa-solid fa-file-pen"></i> Ca thi: <strong>${c.exam_count ?? 0}</strong>
                     </div>
                   </div>
                   <div style="margin-top:auto; padding-top:10px; border-top:1px solid var(--border); display:flex; gap:8px;">
@@ -584,7 +584,7 @@ function openClassFormModal(existing, subjects, onSaved) {
           <div class="form-group">
             <label class="form-label">Lịch học / Phòng học</label>
             <input type="text" class="form-control" id="cf-schedule" value="${esc(
-              existing?.schedule_text || "",
+              existing?.schedule || "",
             )}" placeholder="Thứ 2 (Tiết 1-3) • Phòng 2A08" />
           </div>
         </div>
@@ -612,7 +612,7 @@ function openClassFormModal(existing, subjects, onSaved) {
       subject_id: Number(document.getElementById("cf-subject").value),
       semester: document.getElementById("cf-semester").value.trim(),
       major: document.getElementById("cf-major").value.trim(),
-      schedule_text: document.getElementById("cf-schedule").value.trim(),
+      schedule: document.getElementById("cf-schedule").value.trim(),
     };
     try {
       const res = isEdit
@@ -637,16 +637,77 @@ async function renderClassDetail(classId, container, navigate) {
     let activeTab = "students";
     let studentSearch = "";
 
-    function draw() {
-      const filteredStudents = students.filter((s) => {
-        if (!studentSearch) return true;
-        const kw = studentSearch.toLowerCase();
-        return (
-          s.full_name.toLowerCase().includes(kw) ||
+    const getFilteredStudents = () => {
+      const kw = studentSearch.trim().toLowerCase();
+      if (!kw) return students;
+      return students.filter(
+        (s) =>
+          (s.full_name || "").toLowerCase().includes(kw) ||
           (s.student_code || "").toLowerCase().includes(kw) ||
-          s.email.toLowerCase().includes(kw)
-        );
+          (s.email || "").toLowerCase().includes(kw),
+      );
+    };
+
+    const buildStudentRowsHtml = (rows) =>
+      rows.length === 0
+        ? `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Không có sinh viên nào.</td></tr>`
+        : rows
+            .map(
+              (s) => `
+          <tr>
+            <td><strong>${esc(s.student_code || "—")}</strong></td>
+            <td>${esc(s.full_name)}</td>
+            <td>${esc(s.email)}</td>
+            <td>${formatDateTime(s.join_date)}</td>
+            <td>${s.completed_exams}</td>
+            <td>${s.avg_score !== null ? `<strong>${Number(s.avg_score).toFixed(2)}</strong>` : "—"}</td>
+            <td>
+              <button class="btn btn-danger btn-sm" data-rm-stu="${s.user_id}" data-rm-name="${esc(
+                s.full_name,
+              )}">
+                <i class="fa-solid fa-user-minus"></i> Xóa khỏi lớp
+              </button>
+            </td>
+          </tr>
+        `,
+            )
+            .join("");
+
+    const bindRemoveStudentButtons = (scopeEl) => {
+      scopeEl?.querySelectorAll("[data-rm-stu]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const stuId = Number(btn.getAttribute("data-rm-stu"));
+          const stuName = btn.getAttribute("data-rm-name");
+          const ok = await confirmDialog({
+            title: "Xóa sinh viên khỏi lớp",
+            message: `Bạn có chắc muốn xóa sinh viên <strong>${esc(
+              stuName,
+            )}</strong> khỏi lớp <strong>${esc(
+              cls.class_name,
+            )}</strong>? (Lịch sử điểm các bài thi đã nộp vẫn được bảo toàn)`,
+            confirmText: "Xóa khỏi lớp",
+          });
+          if (!ok) return;
+          try {
+            const res = await api.del(`/classes/${classId}/students/${stuId}`);
+            showToast(res.message, "success");
+            renderClassDetail(classId, container, navigate);
+          } catch (err) {
+            showToast(err.message, "error");
+          }
+        });
       });
+    };
+
+    const updateStudentRowsOnly = () => {
+      const tbody = document.getElementById("cd-stu-tbody");
+      if (!tbody) return;
+      tbody.innerHTML = buildStudentRowsHtml(getFilteredStudents());
+      bindRemoveStudentButtons(tbody);
+    };
+
+    function draw() {
+      const filteredStudents = getFilteredStudents();
 
       container.innerHTML = `
         <div style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -666,22 +727,22 @@ async function renderClassDetail(classId, container, navigate) {
           <div style="font-size:13.5px; color:var(--text-muted); display:flex; gap:16px; flex-wrap:wrap;">
             <span><i class="fa-solid fa-book"></i> ${esc(cls.subject_name)}</span>
             <span><i class="fa-regular fa-calendar"></i> ${esc(cls.semester)}</span>
-            <span><i class="fa-regular fa-clock"></i> ${esc(cls.schedule_text || "Chưa cập nhật")}</span>
+            <span><i class="fa-regular fa-clock"></i> ${esc(cls.schedule || "Chưa cập nhật")}</span>
           </div>
         </div>
 
         <div class="kpi-grid">
           <div class="kpi-card">
             <div class="kpi-icon primary"><i class="fa-solid fa-users"></i></div>
-            <div class="kpi-body"><small>Sĩ số lớp</small><div class="kpi-value">${data.kpis.student_count} SV</div></div>
+            <div class="kpi-body"><small>Sĩ số lớp</small><div class="kpi-value">${data.kpis?.total_students ?? students.length} SV</div></div>
           </div>
           <div class="kpi-card">
             <div class="kpi-icon info"><i class="fa-solid fa-file-pen"></i></div>
-            <div class="kpi-body"><small>Số đề thi đã giao</small><div class="kpi-value">${data.kpis.assignment_count}</div></div>
+            <div class="kpi-body"><small>Số đề thi đã giao</small><div class="kpi-value">${data.kpis?.assigned_exams ?? assignments.length}</div></div>
           </div>
           <div class="kpi-card">
             <div class="kpi-icon success"><i class="fa-solid fa-check-double"></i></div>
-            <div class="kpi-body"><small>Tỷ lệ hoàn thành bài thi</small><div class="kpi-value">${data.kpis.completion_rate}%</div></div>
+            <div class="kpi-body"><small>Tỷ lệ hoàn thành bài thi</small><div class="kpi-value">${data.kpis?.completion_rate ?? 0}%</div></div>
           </div>
         </div>
 
@@ -716,32 +777,8 @@ async function renderClassDetail(classId, container, navigate) {
                     <th>Thao tác</th>
                   </tr>
                 </thead>
-                <tbody>
-                  ${
-                    filteredStudents.length === 0
-                      ? `<tr><td colspan="7" style="text-align:center; color:var(--text-muted);">Không có sinh viên nào.</td></tr>`
-                      : filteredStudents
-                          .map(
-                            (s) => `
-                      <tr>
-                        <td><strong>${esc(s.student_code || "—")}</strong></td>
-                        <td>${esc(s.full_name)}</td>
-                        <td>${esc(s.email)}</td>
-                        <td>${formatDateTime(s.join_date)}</td>
-                        <td>${s.completed_exams}</td>
-                        <td>${s.avg_score !== null ? `<strong>${Number(s.avg_score).toFixed(2)}</strong>` : "—"}</td>
-                        <td>
-                          <button class="btn btn-danger btn-sm" data-rm-stu="${s.user_id}" data-rm-name="${esc(
-                            s.full_name,
-                          )}">
-                            <i class="fa-solid fa-user-minus"></i> Xóa khỏi lớp
-                          </button>
-                        </td>
-                      </tr>
-                    `,
-                          )
-                          .join("")
-                  }
+                <tbody id="cd-stu-tbody">
+                  ${buildStudentRowsHtml(filteredStudents)}
                 </tbody>
               </table>
             </div>
@@ -813,31 +850,9 @@ async function renderClassDetail(classId, container, navigate) {
         .getElementById("cd-stu-search")
         ?.addEventListener("input", (e) => {
           studentSearch = e.target.value;
-          draw();
+          updateStudentRowsOnly();
         });
-      document.querySelectorAll("[data-rm-stu]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const stuId = Number(btn.getAttribute("data-rm-stu"));
-          const stuName = btn.getAttribute("data-rm-name");
-          const ok = await confirmDialog({
-            title: "Xóa sinh viên khỏi lớp",
-            message: `Bạn có chắc muốn xóa sinh viên <strong>${esc(
-              stuName,
-            )}</strong> khỏi lớp <strong>${esc(
-              cls.class_name,
-            )}</strong>? (Lịch sử điểm các bài thi đã nộp vẫn được bảo toàn)`,
-            confirmText: "Xóa khỏi lớp",
-          });
-          if (!ok) return;
-          try {
-            const res = await api.del(`/classes/${classId}/students/${stuId}`);
-            showToast(res.message, "success");
-            renderClassDetail(classId, container, navigate);
-          } catch (err) {
-            showToast(err.message, "error");
-          }
-        });
-      });
+      bindRemoveStudentButtons(document.getElementById("cd-stu-tbody"));
       document.querySelectorAll("[data-cd-stat]").forEach((btn) => {
         btn.addEventListener("click", () => {
           statsState.assignmentId = Number(btn.getAttribute("data-cd-stat"));
