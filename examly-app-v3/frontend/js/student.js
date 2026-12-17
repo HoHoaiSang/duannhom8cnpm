@@ -234,8 +234,8 @@ async function renderStudentClasses(container, navigate) {
                   </div>
                   <div style="font-size:13px; color:var(--text-muted); display:flex; flex-direction:column; gap:4px;">
                     <div><i class="fa-solid fa-chalkboard-user"></i> GV: <strong>${esc(c.lecturer_name)}</strong></div>
-                    <div><i class="fa-regular fa-clock"></i> ${esc(c.schedule_text || "Chưa cập nhật lịch học")}</div>
-                    <div><i class="fa-solid fa-file-pen"></i> Tổng bài thi: <strong>${c.assignment_count}</strong> • Đang mở: <strong style="color:var(--primary)">${c.upcoming_exam_count}</strong></div>
+                    <div><i class="fa-regular fa-clock"></i> ${esc(c.schedule || c.schedule_text || "Chưa cập nhật lịch học")}</div>
+                    <div><i class="fa-solid fa-file-pen"></i> Tổng bài thi: <strong>${c.exam_count ?? c.assignment_count ?? 0}</strong> • Đang mở: <strong style="color:var(--primary)">${c.upcoming_exam_count ?? 0}</strong></div>
                   </div>
                   <div style="margin-top:auto; padding-top:8px;">
                     <button class="btn btn-secondary btn-full" data-view-class-exams="${c.class_id}">
