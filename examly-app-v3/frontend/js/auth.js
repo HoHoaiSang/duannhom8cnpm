@@ -69,7 +69,7 @@ export function renderAuthScreen(onLoginSuccess) {
           <button type="button" class="demo-btn" data-demo-email="gv.nguyen001@ptithcm.edu.vn">
             <div>
               <strong><i class="fa-solid fa-chalkboard-user" style="color:var(--primary)"></i> Giảng viên: ThS. Nguyễn Thị Bích Nguyên</strong>
-              <span>gv.nguyen001@ptithcm.edu.vn • 4 lớp, 48 câu hỏi, 5 đề thi</span>
+              <span>gv.nguyen001@ptithcm.edu.vn </span>
             </div>
             <span class="badge badge-primary">1-Click</span>
           </button>
@@ -77,7 +77,7 @@ export function renderAuthScreen(onLoginSuccess) {
           <button type="button" class="demo-btn" data-demo-email="n24dccn159@student.ptithcm.edu.vn">
             <div>
               <strong><i class="fa-solid fa-user-graduate" style="color:var(--info)"></i> Sinh viên: Hồ Hoài Sang (N24DCCN159)</strong>
-              <span>n24dccn159@student.ptithcm.edu.vn • Đã có lịch sử điểm</span>
+              <span>n24dccn159@student.ptithcm.edu.vn </span>
             </div>
             <span class="badge badge-info">1-Click</span>
           </button>
@@ -288,7 +288,7 @@ export function renderAuthScreen(onLoginSuccess) {
             <span class="logo-icon"><i class="fa-solid fa-graduation-cap"></i></span>
             <span>Examly <small style="font-size:12px; font-weight:700; background:var(--primary-soft); padding:2px 7px; border-radius:6px;">v3.0</small></span>
           </div>
-          <p>Hệ thống Quản lý Thi Trắc Nghiệm & Ngân Hàng Câu Hỏi – PTIT</p>
+          <p>Hệ thống Quản lý Thi Trắc Nghiệm & Ngân Hàng Câu Hỏi – PTITHCM</p>
         </div>
 
         ${
