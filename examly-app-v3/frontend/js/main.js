@@ -221,12 +221,6 @@ function renderProfileView(container) {
               )}" placeholder="09xxxxxxxx" />
             </div>
           </div>
-          <div class="form-group">
-            <label class="form-label">Khoa / Đơn vị công tác</label>
-            <input type="text" class="form-control" id="pf-dept" value="${esc(
-              u.department || "",
-            )}" placeholder="Khoa Công nghệ Thông tin – PTIT" />
-          </div>
           <button type="submit" class="btn btn-primary">
             <i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi hồ sơ
           </button>
@@ -268,7 +262,7 @@ function renderProfileView(container) {
           full_name: document.getElementById("pf-name").value.trim(),
           student_code: document.getElementById("pf-code").value.trim(),
           phone: document.getElementById("pf-phone").value.trim(),
-          department: document.getElementById("pf-dept").value.trim(),
+          department: u.department || "",
         });
         store.updateUser(data.user);
         showToast(data.message, "success");
