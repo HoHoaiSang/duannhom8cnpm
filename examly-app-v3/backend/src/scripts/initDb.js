@@ -30,9 +30,9 @@ async function initDatabase() {
     await conn.query("UPDATE examly_db.USER SET password = ?", [hash]);
 
     console.log("✅ Khởi tạo CSDL examly_db v3.0 hoàn tất!");
-    console.log("   - Giảng viên : gv.nguyen@ptit.edu.vn / Examly@123");
+    console.log("   - Giảng viên : gv.nguyen001@ptithcm.edu.vn / Examly@123");
     console.log(
-      "   - Sinh viên  : n24dccn159@student.ptit.edu.vn / Examly@123",
+      "   - Sinh viên  : n24dccn159@student.ptithcm.edu.vn / Examly@123",
     );
   } catch (err) {
     console.error("❌ Lỗi khởi tạo CSDL:", err);
