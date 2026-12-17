@@ -21,7 +21,7 @@ const qFilter = {
   search: "",
 };
 const clsFilter = { semester: "ALL", subject_id: "ALL", search: "" };
-const subjFilter = { search: "", onlyWithQuestions: false };
+const subjFilter = { subject_id: "ALL", onlyWithQuestions: false };
 let statsState = {
   assignmentId: null,
   chartMode: "distribution", // distribution | passfail
@@ -46,8 +46,602 @@ async function ensureSubjects(force = false) {
   return store.subjects;
 }
 
+// ============================================================================
+// COMPONENT TÌM KIẾM & CHỌN MÔN HỌC DÙNG CHUNG (TÊN MÔN + MÃ MÔN)
+// ============================================================================
+let activeSubjectPickerCleanup = null;
+
+function destroySubjectPickers() {
+  if (typeof activeSubjectPickerCleanup === "function") {
+    activeSubjectPickerCleanup(true);
+    activeSubjectPickerCleanup = null;
+  }
+}
+
+function normalizeSearchText(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase()
+    .trim();
+}
+
+function formatSubjectPickerLabel(subj) {
+  if (!subj) return "";
+  return subj.subject_code
+    ? `${subj.subject_code} – ${subj.subject_name}`
+    : subj.subject_name;
+}
+
+function ensureSubjectPickerStyles() {
+  if (document.getElementById("sp-subject-picker-styles")) return;
+  const style = document.createElement("style");
+  style.id = "sp-subject-picker-styles";
+  style.textContent = `
+    .sp-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-width: 240px;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .sp-wrap.sp-full {
+      width: 100%;
+      min-width: 0;
+    }
+    .sp-input {
+      width: 100%;
+      padding-right: 54px !important;
+      text-overflow: ellipsis;
+      cursor: text;
+      box-sizing: border-box;
+    }
+    .sp-input.sp-no-clear {
+      padding-right: 32px !important;
+    }
+    .sp-actions {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .sp-clear {
+      pointer-events: auto;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 0;
+    }
+    .sp-clear:hover {
+      background: var(--bg);
+      color: var(--danger);
+    }
+    .sp-chevron {
+      color: var(--text-muted);
+      font-size: 12px;
+      width: 18px;
+      text-align: center;
+      transition: transform 0.15s ease, color 0.15s ease;
+    }
+    .sp-wrap.open .sp-chevron {
+      transform: rotate(180deg);
+      color: var(--primary);
+    }
+    .sp-dropdown {
+      position: fixed;
+      z-index: 10050;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+    .sp-option {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      color: var(--text);
+      font-size: 13.5px;
+      line-height: 1.35;
+      font-family: inherit;
+      box-sizing: border-box;
+    }
+    .sp-option.is-active {
+      background: #eef2ff;
+      color: var(--primary);
+    }
+    .sp-option.is-selected {
+      font-weight: 600;
+      background: #f5f7ff;
+    }
+    .sp-option.is-selected.is-active {
+      background: #eef2ff;
+    }
+    .sp-option-main {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+    .sp-option-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sp-code {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #eef2ff;
+      color: var(--primary);
+      flex-shrink: 0;
+    }
+    .sp-check {
+      color: var(--primary);
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+    .sp-empty {
+      padding: 14px 12px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function mountSubjectPicker({
+  mountEl,
+  hiddenInputId,
+  subjects = [],
+  value = "ALL",
+  allowAll = true,
+  allLabel = "Tất cả môn học",
+  placeholder = "Tìm theo tên môn, mã môn...",
+  minWidth = "270px",
+  fullWidth = false,
+  required = false,
+  onChange,
+}) {
+  if (!mountEl) return null;
+  ensureSubjectPickerStyles();
+
+  let currentValue =
+    value !== undefined && value !== null && String(value) !== ""
+      ? String(value)
+      : allowAll
+        ? "ALL"
+        : "";
+  let isOpen = false;
+  let isFiltering = false;
+  let query = "";
+  let activeIndex = -1;
+  let filteredItems = [];
+  let dropdownEl = null;
+  let skipNextMouseUp = false;
+
+  const findSubject = (val) =>
+    subjects.find((s) => String(s.subject_id) === String(val)) || null;
+
+  const getDisplayText = () => {
+    if (allowAll && currentValue === "ALL") return "";
+    const found = findSubject(currentValue);
+    return found ? formatSubjectPickerLabel(found) : "";
+  };
+
+  mountEl.innerHTML = `
+    <div class="sp-wrap ${fullWidth ? "sp-full" : ""}" style="${
+      fullWidth ? "" : `width:${minWidth}; max-width:100%;`
+    }">
+      <input
+        type="hidden"
+        id="${esc(hiddenInputId)}"
+        value="${esc(currentValue)}"
+        ${required ? "required" : ""}
+      />
+      <input
+        type="text"
+        class="form-control sp-input"
+        id="${esc(hiddenInputId)}-text"
+        placeholder="${esc(placeholder)}"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="${esc(placeholder)}"
+        value="${esc(getDisplayText())}"
+      />
+      <div class="sp-actions">
+        <button type="button" class="sp-clear" title="Bỏ chọn môn học" aria-label="Bỏ chọn môn học">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+        <i class="fa-solid fa-chevron-down sp-chevron"></i>
+      </div>
+    </div>
+  `;
+
+  const wrapEl = mountEl.querySelector(".sp-wrap");
+  const hiddenEl = mountEl.querySelector(`#${hiddenInputId}`);
+  const inputEl = mountEl.querySelector(".sp-input");
+  const clearBtn = mountEl.querySelector(".sp-clear");
+
+  const syncClearVisibility = () => {
+    const showClear = allowAll && currentValue !== "ALL";
+    clearBtn.style.display = showClear ? "inline-flex" : "none";
+    inputEl.classList.toggle("sp-no-clear", !showClear);
+  };
+
+  const restoreDisplay = () => {
+    inputEl.value = getDisplayText();
+    syncClearVisibility();
+  };
+
+  const getItems = () => {
+    const list = [];
+    const normQ = isFiltering ? normalizeSearchText(query) : "";
+    const terms = normQ ? normQ.split(/\s+/).filter(Boolean) : [];
+
+    if (allowAll && terms.length === 0) {
+      list.push({
+        value: "ALL",
+        subject: null,
+        isAll: true,
+      });
+    }
+
+    for (const s of subjects) {
+      if (terms.length > 0) {
+        const haystack = normalizeSearchText(
+          `${s.subject_code || ""} ${s.subject_name || ""}`,
+        );
+        if (!terms.every((t) => haystack.includes(t))) continue;
+      }
+      list.push({
+        value: String(s.subject_id),
+        subject: s,
+        isAll: false,
+      });
+    }
+    return list;
+  };
+
+  const positionDropdown = () => {
+    if (!dropdownEl || !isOpen) return;
+    if (!document.body.contains(wrapEl)) {
+      closeDropdown(false);
+      return;
+    }
+    const rect = inputEl.getBoundingClientRect();
+    const gap = 4;
+    const maxH = 280;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - 8;
+    const spaceAbove = rect.top - gap - 8;
+    const openUp = spaceBelow < 160 && spaceAbove > spaceBelow;
+    const availH = Math.max(
+      120,
+      Math.min(maxH, openUp ? spaceAbove : spaceBelow),
+    );
+    const panelWidth = Math.max(rect.width, 280);
+
+    let left = rect.left;
+    if (left + panelWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - panelWidth - 8);
+    }
+
+    dropdownEl.style.width = `${panelWidth}px`;
+    dropdownEl.style.left = `${left}px`;
+    dropdownEl.style.maxHeight = `${availH}px`;
+    if (openUp) {
+      dropdownEl.style.top = "auto";
+      dropdownEl.style.bottom = `${window.innerHeight - rect.top + gap}px`;
+    } else {
+      dropdownEl.style.bottom = "auto";
+      dropdownEl.style.top = `${rect.bottom + gap}px`;
+    }
+  };
+
+  const syncActiveClass = (scroll = false) => {
+    if (!dropdownEl) return;
+    dropdownEl.querySelectorAll(".sp-option").forEach((btn, idx) => {
+      btn.classList.toggle("is-active", idx === activeIndex);
+    });
+    if (scroll) {
+      dropdownEl
+        .querySelector(".sp-option.is-active")
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  };
+
+  const renderOptions = () => {
+    if (!dropdownEl) return;
+    filteredItems = getItems();
+
+    if (filteredItems.length === 0) {
+      activeIndex = -1;
+      dropdownEl.innerHTML = `<div class="sp-empty">Không tìm thấy môn học phù hợp</div>`;
+      return;
+    }
+
+    if (isFiltering) {
+      activeIndex = 0;
+    } else {
+      const selIdx = filteredItems.findIndex((it) => it.value === currentValue);
+      activeIndex = selIdx >= 0 ? selIdx : 0;
+    }
+
+    dropdownEl.innerHTML = filteredItems
+      .map((item, idx) => {
+        const isSelected = item.value === currentValue;
+        const isActive = idx === activeIndex;
+        if (item.isAll) {
+          return `
+            <button
+              type="button"
+              tabindex="-1"
+              class="sp-option ${isSelected ? "is-selected" : ""} ${isActive ? "is-active" : ""}"
+              data-sp-idx="${idx}"
+            >
+              <span class="sp-option-main">
+                <i class="fa-solid fa-layer-group" style="color:var(--text-muted); font-size:12px; width:16px; text-align:center;"></i>
+                <span class="sp-option-text">${esc(allLabel)}</span>
+              </span>
+              ${isSelected ? `<i class="fa-solid fa-check sp-check"></i>` : ""}
+            </button>
+          `;
+        }
+        const s = item.subject;
+        return `
+          <button
+            type="button"
+            tabindex="-1"
+            class="sp-option ${isSelected ? "is-selected" : ""} ${isActive ? "is-active" : ""}"
+            data-sp-idx="${idx}"
+            title="${esc(formatSubjectPickerLabel(s))}"
+          >
+            <span class="sp-option-main">
+              ${s.subject_code ? `<span class="sp-code">${esc(s.subject_code)}</span>` : ""}
+              <span class="sp-option-text">${esc(s.subject_name)}</span>
+            </span>
+            ${isSelected ? `<i class="fa-solid fa-check sp-check"></i>` : ""}
+          </button>
+        `;
+      })
+      .join("");
+
+    dropdownEl.querySelectorAll(".sp-option").forEach((btn) => {
+      btn.addEventListener("mouseenter", () => {
+        activeIndex = Number(btn.dataset.spIdx);
+        syncActiveClass(false);
+      });
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = Number(btn.dataset.spIdx);
+        const picked = filteredItems[idx];
+        if (!picked) return;
+        selectItem(picked.value, picked.subject);
+      });
+    });
+
+    dropdownEl
+      .querySelector(".sp-option.is-active")
+      ?.scrollIntoView({ block: "nearest" });
+  };
+
+  const onDocMouseDown = (e) => {
+    if (!wrapEl.contains(e.target) && !dropdownEl?.contains(e.target)) {
+      closeDropdown(true);
+    }
+  };
+
+  const onViewportChange = (e) => {
+    if (e?.target === dropdownEl) return;
+    positionDropdown();
+  };
+
+  function closeDropdown(restore = true) {
+    if (!isOpen && !dropdownEl) return;
+    isOpen = false;
+    isFiltering = false;
+    query = "";
+    wrapEl.classList.remove("open");
+    document.removeEventListener("mousedown", onDocMouseDown, true);
+    window.removeEventListener("scroll", onViewportChange, true);
+    window.removeEventListener("resize", onViewportChange);
+    if (dropdownEl) {
+      dropdownEl.remove();
+      dropdownEl = null;
+    }
+    if (restore && document.body.contains(inputEl)) {
+      restoreDisplay();
+    }
+    if (activeSubjectPickerCleanup === closeDropdown) {
+      activeSubjectPickerCleanup = null;
+    }
+  }
+
+  function openDropdown() {
+    if (isOpen) {
+      positionDropdown();
+      return;
+    }
+    if (
+      typeof activeSubjectPickerCleanup === "function" &&
+      activeSubjectPickerCleanup !== closeDropdown
+    ) {
+      activeSubjectPickerCleanup(true);
+    }
+    isOpen = true;
+    isFiltering = false;
+    query = "";
+    wrapEl.classList.add("open");
+
+    dropdownEl = document.createElement("div");
+    dropdownEl.className = "sp-dropdown";
+    dropdownEl.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    dropdownEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+    document.body.appendChild(dropdownEl);
+
+    renderOptions();
+    positionDropdown();
+
+    activeSubjectPickerCleanup = closeDropdown;
+    document.addEventListener("mousedown", onDocMouseDown, true);
+    window.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
+  }
+
+  function selectItem(newVal, subjObj) {
+    const changed = String(newVal) !== String(currentValue);
+    currentValue = String(newVal);
+    hiddenEl.value = currentValue;
+    closeDropdown(true);
+    if (changed && typeof onChange === "function") {
+      onChange(currentValue, subjObj);
+    }
+  }
+
+  syncClearVisibility();
+
+  inputEl.addEventListener("mousedown", () => {
+    if (document.activeElement !== inputEl) {
+      skipNextMouseUp = true;
+    }
+  });
+
+  inputEl.addEventListener("mouseup", (e) => {
+    if (skipNextMouseUp) {
+      e.preventDefault();
+      skipNextMouseUp = false;
+    }
+  });
+
+  inputEl.addEventListener("focus", () => {
+    openDropdown();
+    if (inputEl.value) {
+      inputEl.select();
+    }
+  });
+
+  inputEl.addEventListener("click", () => {
+    if (!isOpen) {
+      openDropdown();
+    }
+  });
+
+  inputEl.addEventListener("input", () => {
+    if (!isOpen) openDropdown();
+    isFiltering = true;
+    query = inputEl.value;
+    renderOptions();
+    positionDropdown();
+  });
+
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen) {
+        openDropdown();
+        return;
+      }
+      if (filteredItems.length > 0) {
+        activeIndex = (activeIndex + 1) % filteredItems.length;
+        syncActiveClass(true);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isOpen) {
+        openDropdown();
+        return;
+      }
+      if (filteredItems.length > 0) {
+        activeIndex =
+          (activeIndex - 1 + filteredItems.length) % filteredItems.length;
+        syncActiveClass(true);
+      }
+    } else if (e.key === "Enter") {
+      if (isOpen) {
+        e.preventDefault();
+        if (activeIndex >= 0 && filteredItems[activeIndex]) {
+          const picked = filteredItems[activeIndex];
+          selectItem(picked.value, picked.subject);
+        }
+      } else {
+        e.preventDefault();
+        openDropdown();
+      }
+    } else if (e.key === "Escape") {
+      if (isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeDropdown(true);
+      }
+    }
+  });
+
+  inputEl.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (
+        isOpen &&
+        !wrapEl.contains(document.activeElement) &&
+        !dropdownEl?.contains(document.activeElement)
+      ) {
+        closeDropdown(true);
+      }
+    }, 0);
+  });
+
+  clearBtn.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  clearBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    selectItem("ALL", null);
+  });
+
+  return { close: () => closeDropdown(true) };
+}
+
 export async function renderLecturerView(view, container, navigate) {
   destroyCharts();
+  destroySubjectPickers();
   if (view === "dashboard") return renderDashboard(container, navigate);
   if (view === "classes") {
     if (store.selectedClassId) {
@@ -433,19 +1027,7 @@ async function renderClasses(container, navigate) {
               )
               .join("")}
           </select>
-          <select class="form-control" id="cls-subj">
-            <option value="ALL">Tất cả môn học</option>
-            ${subjects
-              .map(
-                (s) =>
-                  `<option value="${s.subject_id}" ${
-                    String(clsFilter.subject_id) === String(s.subject_id)
-                      ? "selected"
-                      : ""
-                  }>${esc(s.subject_name)}</option>`,
-              )
-              .join("")}
-          </select>
+          <div id="cls-subj-picker"></div>
         </div>
         <button class="btn btn-primary" id="btn-new-class">
           <i class="fa-solid fa-plus"></i> Tạo lớp học mới
@@ -503,9 +1085,19 @@ async function renderClasses(container, navigate) {
       clsFilter.semester = e.target.value;
       renderClasses(container, navigate);
     });
-    document.getElementById("cls-subj")?.addEventListener("change", (e) => {
-      clsFilter.subject_id = e.target.value;
-      renderClasses(container, navigate);
+    mountSubjectPicker({
+      mountEl: document.getElementById("cls-subj-picker"),
+      hiddenInputId: "cls-subj",
+      subjects,
+      value: String(clsFilter.subject_id || "ALL"),
+      allowAll: true,
+      allLabel: "Tất cả môn học",
+      placeholder: "Tìm theo tên môn, mã môn...",
+      minWidth: "270px",
+      onChange: (val) => {
+        clsFilter.subject_id = val;
+        renderClasses(container, navigate);
+      },
     });
     document.getElementById("btn-new-class")?.addEventListener("click", () => {
       openClassFormModal(null, subjects, () =>
@@ -556,16 +1148,7 @@ function openClassFormModal(existing, subjects, onSaved) {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Môn học *</label>
-            <select class="form-control" id="cf-subject" required>
-              ${subjects
-                .map(
-                  (s) =>
-                    `<option value="${s.subject_id}" ${
-                      existing?.subject_id === s.subject_id ? "selected" : ""
-                    }>${esc(s.subject_name)} (${esc(s.subject_code)})</option>`,
-                )
-                .join("")}
-            </select>
+            <div id="cf-subject-picker"></div>
           </div>
           <div class="form-group">
             <label class="form-label">Học kỳ *</label>
@@ -605,11 +1188,30 @@ function openClassFormModal(existing, subjects, onSaved) {
     `,
   });
 
-  document.getElementById("cf-close")?.addEventListener("click", closeModal);
+  const cfSubjectPicker = mountSubjectPicker({
+    mountEl: document.getElementById("cf-subject-picker"),
+    hiddenInputId: "cf-subject",
+    subjects,
+    value: existing?.subject_id != null ? String(existing.subject_id) : "",
+    allowAll: false,
+    placeholder: "Tìm theo tên môn, mã môn...",
+    fullWidth: true,
+    required: true,
+  });
+
+  document.getElementById("cf-close")?.addEventListener("click", () => {
+    cfSubjectPicker?.close();
+    closeModal();
+  });
   document.getElementById("cf-save")?.addEventListener("click", async () => {
+    const rawSubjId = document.getElementById("cf-subject").value;
+    if (!rawSubjId) {
+      showToast("Vui lòng chọn môn học.", "warning");
+      return;
+    }
     const payload = {
       class_name: document.getElementById("cf-name").value.trim(),
-      subject_id: Number(document.getElementById("cf-subject").value),
+      subject_id: Number(rawSubjId),
       semester: document.getElementById("cf-semester").value.trim(),
       major: document.getElementById("cf-major").value.trim(),
       schedule: document.getElementById("cf-schedule").value.trim(),
@@ -619,6 +1221,7 @@ function openClassFormModal(existing, subjects, onSaved) {
         ? await api.put(`/classes/${existing.class_id}`, payload)
         : await api.post("/classes", payload);
       showToast(res.message, "success");
+      cfSubjectPicker?.close();
       closeModal();
       onSaved();
     } catch (err) {
@@ -875,24 +1478,28 @@ async function renderSubjects(container, navigate) {
   container.innerHTML = `<div class="empty-state"><i class="fa-solid fa-spinner fa-spin"></i><p>Đang tải danh sách môn học & chương...</p></div>`;
   try {
     const allSubjects = await ensureSubjects(true);
-    const kw = subjFilter.search.trim().toLowerCase();
     const subjectsWithQuestionsCount = allSubjects.filter(
       (s) => Number(s.question_count || 0) > 0,
     ).length;
 
-    const subjects = allSubjects.filter((s) => {
-      if (subjFilter.onlyWithQuestions && Number(s.question_count || 0) <= 0) {
-        return false;
-      }
-      if (!kw) return true;
-      return (
-        (s.subject_name || "").toLowerCase().includes(kw) ||
-        (s.subject_code || "").toLowerCase().includes(kw) ||
-        (s.chapters || []).some((ch) =>
-          (ch.chapter_name || "").toLowerCase().includes(kw),
-        )
-      );
-    });
+    const availableSubjects = allSubjects.filter((s) =>
+      subjFilter.onlyWithQuestions ? Number(s.question_count || 0) > 0 : true,
+    );
+
+    if (
+      subjFilter.subject_id !== "ALL" &&
+      !availableSubjects.some(
+        (s) => String(s.subject_id) === String(subjFilter.subject_id),
+      )
+    ) {
+      subjFilter.subject_id = "ALL";
+    }
+
+    const subjects = availableSubjects.filter((s) =>
+      subjFilter.subject_id === "ALL"
+        ? true
+        : String(s.subject_id) === String(subjFilter.subject_id),
+    );
 
     const totalChapters = allSubjects.reduce(
       (sum, s) => sum + (s.chapters ? s.chapters.length : 0),
@@ -929,14 +1536,7 @@ async function renderSubjects(container, navigate) {
 
       <div class="toolbar">
         <div class="filter-group">
-          <input
-            type="text"
-            class="form-control"
-            id="subj-search-input"
-            placeholder="Tìm theo tên môn, mã học phần hoặc tên chương..."
-            value="${esc(subjFilter.search)}"
-            style="min-width:290px;"
-          />
+          <div id="subj-picker"></div>
           <button
             type="button"
             class="btn ${
@@ -948,7 +1548,7 @@ async function renderSubjects(container, navigate) {
             <i class="fa-solid fa-filter"></i> Chỉ môn có câu hỏi của tôi (${subjectsWithQuestionsCount})
           </button>
           ${
-            subjFilter.search || subjFilter.onlyWithQuestions
+            subjFilter.subject_id !== "ALL" || subjFilter.onlyWithQuestions
               ? `<button class="btn btn-secondary btn-sm" id="subj-clear-search"><i class="fa-solid fa-xmark"></i> Xóa lọc</button>`
               : ""
           }
@@ -964,8 +1564,8 @@ async function renderSubjects(container, navigate) {
               <i class="fa-solid fa-book-open"></i>
               <h3>Không tìm thấy môn học nào</h3>
               <p>${
-                kw || subjFilter.onlyWithQuestions
-                  ? "Thử thay đổi từ khóa tìm kiếm, tắt bộ lọc hoặc bấm Xóa lọc."
+                subjFilter.subject_id !== "ALL" || subjFilter.onlyWithQuestions
+                  ? "Thử chọn môn khác, tắt bộ lọc hoặc bấm Xóa lọc."
                   : 'Bấm "Thêm môn học mới" để khởi tạo môn học và các chương kiến thức.'
               }</p>
             </div>`
@@ -1100,17 +1700,20 @@ async function renderSubjects(container, navigate) {
       });
     });
 
-    let searchTimer = null;
-    document
-      .getElementById("subj-search-input")
-      ?.addEventListener("input", (e) => {
-        subjFilter.search = e.target.value;
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(
-          () => renderSubjects(container, navigate),
-          220,
-        );
-      });
+    mountSubjectPicker({
+      mountEl: document.getElementById("subj-picker"),
+      hiddenInputId: "subj-search-input",
+      subjects: availableSubjects,
+      value: String(subjFilter.subject_id || "ALL"),
+      allowAll: true,
+      allLabel: "Tất cả môn học",
+      placeholder: "Tìm theo tên môn, mã môn...",
+      minWidth: "270px",
+      onChange: (val) => {
+        subjFilter.subject_id = val;
+        renderSubjects(container, navigate);
+      },
+    });
 
     document
       .getElementById("subj-toggle-has-q")
@@ -1122,7 +1725,7 @@ async function renderSubjects(container, navigate) {
     document
       .getElementById("subj-clear-search")
       ?.addEventListener("click", () => {
-        subjFilter.search = "";
+        subjFilter.subject_id = "ALL";
         subjFilter.onlyWithQuestions = false;
         renderSubjects(container, navigate);
       });
@@ -1168,6 +1771,9 @@ async function renderSubjects(container, navigate) {
         if (!ok) return;
         try {
           const res = await api.del(`/subjects/${sid}`);
+          if (String(subjFilter.subject_id) === String(sid)) {
+            subjFilter.subject_id = "ALL";
+          }
           showToast(res.message || "Đã xóa môn học!", "success");
           await ensureSubjects(true);
           renderSubjects(container, navigate);
@@ -1409,19 +2015,7 @@ async function renderQuestions(container) {
           <input type="text" class="form-control" id="q-search" placeholder="Tìm nội dung hoặc mã #Q1001..." value="${esc(
             qFilter.search,
           )}" />
-          <select class="form-control" id="q-subj">
-            <option value="ALL">Tất cả môn học</option>
-            ${subjects
-              .map(
-                (s) =>
-                  `<option value="${s.subject_id}" ${
-                    String(qFilter.subject_id) === String(s.subject_id)
-                      ? "selected"
-                      : ""
-                  }>${esc(s.subject_name)}</option>`,
-              )
-              .join("")}
-          </select>
+          <div id="q-subj-picker"></div>
           <select class="form-control" id="q-chap" ${chapters.length === 0 ? "disabled" : ""}>
             <option value="ALL">Tất cả chương</option>
             ${chapters
@@ -1527,10 +2121,20 @@ async function renderQuestions(container) {
       qFilter.search = e.target.value.trim();
       renderQuestions(container);
     });
-    document.getElementById("q-subj")?.addEventListener("change", (e) => {
-      qFilter.subject_id = e.target.value;
-      qFilter.chapter_id = "ALL";
-      renderQuestions(container);
+    mountSubjectPicker({
+      mountEl: document.getElementById("q-subj-picker"),
+      hiddenInputId: "q-subj",
+      subjects,
+      value: String(qFilter.subject_id || "ALL"),
+      allowAll: true,
+      allLabel: "Tất cả môn học",
+      placeholder: "Tìm theo tên môn, mã môn...",
+      minWidth: "270px",
+      onChange: (val) => {
+        qFilter.subject_id = val;
+        qFilter.chapter_id = "ALL";
+        renderQuestions(container);
+      },
     });
     document.getElementById("q-chap")?.addEventListener("change", (e) => {
       qFilter.chapter_id = e.target.value;
@@ -1670,18 +2274,7 @@ function openQuestionModal(existing, subjects, onSaved) {
       <div class="form-row-3">
         <div class="form-group">
           <label class="form-label">Môn học *</label>
-          <select class="form-control" id="qm-subject">
-            ${subjects
-              .map(
-                (s) =>
-                  `<option value="${s.subject_id}" ${
-                    Number(selectedSubjId) === Number(s.subject_id)
-                      ? "selected"
-                      : ""
-                  }>${esc(s.subject_name)}</option>`,
-              )
-              .join("")}
-          </select>
+          <div id="qm-subject-picker"></div>
         </div>
         <div class="form-group">
           <label class="form-label" style="display:flex; justify-content:space-between;">
@@ -1748,9 +2341,19 @@ function openQuestionModal(existing, subjects, onSaved) {
   populateChapters(selectedSubjId, existing?.chapter_id);
   renderAnswersList();
 
-  document.getElementById("qm-subject")?.addEventListener("change", (e) => {
-    selectedSubjId = Number(e.target.value);
-    populateChapters(selectedSubjId, null);
+  const qmSubjectPicker = mountSubjectPicker({
+    mountEl: document.getElementById("qm-subject-picker"),
+    hiddenInputId: "qm-subject",
+    subjects,
+    value: selectedSubjId != null ? String(selectedSubjId) : "",
+    allowAll: false,
+    placeholder: "Tìm theo tên môn, mã môn...",
+    fullWidth: true,
+    required: true,
+    onChange: (val) => {
+      selectedSubjId = Number(val);
+      populateChapters(selectedSubjId, null);
+    },
   });
 
   document
@@ -1764,6 +2367,9 @@ function openQuestionModal(existing, subjects, onSaved) {
   document
     .getElementById("qm-save-chap-btn")
     ?.addEventListener("click", async () => {
+      if (!selectedSubjId) {
+        return showToast("Vui lòng chọn môn học.", "warning");
+      }
       const name = document.getElementById("qm-new-chap-name").value.trim();
       if (!name) return showToast("Vui lòng nhập tên chương.", "warning");
       try {
@@ -1788,8 +2394,15 @@ function openQuestionModal(existing, subjects, onSaved) {
     renderAnswersList();
   });
 
-  document.getElementById("qm-cancel")?.addEventListener("click", closeModal);
+  document.getElementById("qm-cancel")?.addEventListener("click", () => {
+    qmSubjectPicker?.close();
+    closeModal();
+  });
   document.getElementById("qm-save")?.addEventListener("click", async () => {
+    if (!selectedSubjId) {
+      showToast("Vui lòng chọn môn học.", "warning");
+      return;
+    }
     const payload = {
       chapter_id: Number(document.getElementById("qm-chapter").value),
       difficulty_level: document.getElementById("qm-diff").value,
@@ -1802,6 +2415,7 @@ function openQuestionModal(existing, subjects, onSaved) {
         ? await api.put(`/questions/${existing.question_id}`, payload)
         : await api.post("/questions", payload);
       showToast(r.message, "success");
+      qmSubjectPicker?.close();
       closeModal();
       onSaved();
     } catch (err) {
@@ -1989,14 +2603,7 @@ async function openManualExamModal(subjects, onSaved) {
         </div>
         <div class="form-group">
           <label class="form-label">Môn học *</label>
-          <select class="form-control" id="me-subj">
-            ${subjects
-              .map(
-                (s) =>
-                  `<option value="${s.subject_id}">${esc(s.subject_name)}</option>`,
-              )
-              .join("")}
-          </select>
+          <div id="me-subj-picker"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Thời lượng (phút) *</label>
@@ -2017,6 +2624,13 @@ async function openManualExamModal(subjects, onSaved) {
 
   async function loadPool() {
     const host = document.getElementById("me-pool-list");
+    if (!selectedSubj) {
+      pool = [];
+      picked = new Set();
+      document.getElementById("me-picked-badge").textContent = "Đã chọn: 0 câu";
+      host.innerHTML = `<div class="empty-state" style="padding:20px;">Vui lòng chọn môn học.</div>`;
+      return;
+    }
     host.innerHTML = `<div class="empty-state" style="padding:20px;"><i class="fa-solid fa-spinner fa-spin"></i></div>`;
     const res = await api.get(`/questions?subject_id=${selectedSubj}`);
     pool = res.questions || [];
@@ -2055,12 +2669,29 @@ async function openManualExamModal(subjects, onSaved) {
     });
   }
 
-  document.getElementById("me-subj")?.addEventListener("change", (e) => {
-    selectedSubj = Number(e.target.value);
-    loadPool();
+  const meSubjPicker = mountSubjectPicker({
+    mountEl: document.getElementById("me-subj-picker"),
+    hiddenInputId: "me-subj",
+    subjects,
+    value: selectedSubj != null ? String(selectedSubj) : "",
+    allowAll: false,
+    placeholder: "Tìm theo tên môn, mã môn...",
+    fullWidth: true,
+    required: true,
+    onChange: (val) => {
+      selectedSubj = Number(val);
+      loadPool();
+    },
   });
-  document.getElementById("me-cancel")?.addEventListener("click", closeModal);
+  document.getElementById("me-cancel")?.addEventListener("click", () => {
+    meSubjPicker?.close();
+    closeModal();
+  });
   document.getElementById("me-save")?.addEventListener("click", async () => {
+    if (!selectedSubj) {
+      showToast("Vui lòng chọn môn học.", "warning");
+      return;
+    }
     try {
       const r = await api.post("/exams/manual", {
         exam_name: document.getElementById("me-name").value.trim(),
@@ -2069,6 +2700,7 @@ async function openManualExamModal(subjects, onSaved) {
         question_ids: [...picked],
       });
       showToast(r.message, "success");
+      meSubjPicker?.close();
       closeModal();
       onSaved();
     } catch (err) {
@@ -2095,14 +2727,7 @@ async function openAutoExamModal(subjects, onSaved) {
         </div>
         <div class="form-group">
           <label class="form-label">Môn học *</label>
-          <select class="form-control" id="ae-subj">
-            ${subjects
-              .map(
-                (s) =>
-                  `<option value="${s.subject_id}">${esc(s.subject_name)}</option>`,
-              )
-              .join("")}
-          </select>
+          <div id="ae-subj-picker"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Thời lượng (phút) *</label>
@@ -2146,6 +2771,12 @@ async function openAutoExamModal(subjects, onSaved) {
   });
 
   async function refreshPoolStats() {
+    if (!selectedSubj) {
+      document.getElementById("ae-avail-easy").textContent = "0";
+      document.getElementById("ae-avail-med").textContent = "0";
+      document.getElementById("ae-avail-hard").textContent = "0";
+      return;
+    }
     const qs = `subject_id=${selectedSubj}&chapter_ids=${selectedChapters.join(",")}`;
     const st = await api.get(`/exams/pool-stats?${qs}`);
     document.getElementById("ae-avail-easy").textContent = st.counts.Easy;
@@ -2235,16 +2866,30 @@ async function openAutoExamModal(subjects, onSaved) {
     });
   }
 
-  document.getElementById("ae-subj")?.addEventListener("change", (e) => {
-    selectedSubj = Number(e.target.value);
-    previewQuestions = [];
-    renderChapters();
-    renderPreviewList();
+  const aeSubjPicker = mountSubjectPicker({
+    mountEl: document.getElementById("ae-subj-picker"),
+    hiddenInputId: "ae-subj",
+    subjects,
+    value: selectedSubj != null ? String(selectedSubj) : "",
+    allowAll: false,
+    placeholder: "Tìm theo tên môn, mã môn...",
+    fullWidth: true,
+    required: true,
+    onChange: (val) => {
+      selectedSubj = Number(val);
+      previewQuestions = [];
+      renderChapters();
+      renderPreviewList();
+    },
   });
 
   document
     .getElementById("ae-preview-btn")
     ?.addEventListener("click", async () => {
+      if (!selectedSubj) {
+        showToast("Vui lòng chọn môn học.", "warning");
+        return;
+      }
       try {
         const r = await api.post("/exams/auto-preview", {
           subject_id: selectedSubj,
@@ -2264,8 +2909,15 @@ async function openAutoExamModal(subjects, onSaved) {
       }
     });
 
-  document.getElementById("ae-cancel")?.addEventListener("click", closeModal);
+  document.getElementById("ae-cancel")?.addEventListener("click", () => {
+    aeSubjPicker?.close();
+    closeModal();
+  });
   document.getElementById("ae-save")?.addEventListener("click", async () => {
+    if (!selectedSubj) {
+      showToast("Vui lòng chọn môn học.", "warning");
+      return;
+    }
     const payload = {
       exam_name: document.getElementById("ae-name").value.trim(),
       subject_id: selectedSubj,
@@ -2282,6 +2934,7 @@ async function openAutoExamModal(subjects, onSaved) {
     try {
       const r = await api.post("/exams/auto", payload);
       showToast(r.message, "success");
+      aeSubjPicker?.close();
       closeModal();
       onSaved();
     } catch (err) {
