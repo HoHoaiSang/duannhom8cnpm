@@ -8,7 +8,6 @@ const {
   isValidPhone,
   generateOtp,
   generateUniqueUsername,
-  generateUniqueStudentCode,
 } = require("../utils/helpers");
 
 const OTP_MINUTES = Number(process.env.OTP_EXPIRE_MINUTES || 5);
@@ -23,7 +22,7 @@ function signUserToken(user) {
   return jwt.sign(
     { user_id: user.user_id, role: user.role, email: user.email },
     JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
+    { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
   );
 }
 
@@ -39,12 +38,146 @@ function sanitizeUser(u) {
   };
 }
 
+function normalizeVietnameseWord(word = "") {
+  return String(word)
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+const STUDENT_EMAIL_RE =
+  /^n(\d+)([a-z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})@student\.ptithcm\.edu\.vn$/;
+const LECTURER_EMAIL_RE =
+  /^gv\.([a-z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})@ptithcm\.edu\.vn$/;
+const STUDENT_CODE_RE = /^N(\d+)([A-Z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
+const LECTURER_CODE_RE = /^GV(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
+
+function validateRegisterIdentity({ role, full_name, email, student_code }) {
+  const name = String(full_name || "").trim();
+  const mail = String(email || "").trim();
+  const code = String(student_code || "").trim();
+
+  if (!name) {
+    return "Vui lòng nhập đầy đủ Họ và tên!";
+  }
+
+  if (role === "Student") {
+    const emailMatch = mail.match(STUDENT_EMAIL_RE);
+    if (!emailMatch) {
+      return "Email sinh viên sai định dạng! Mẫu đúng: n + số tự nhiên + mã ngành viết thường + số 001–999 + @student.ptithcm.edu.vn (vd: n24dccn159@student.ptithcm.edu.vn).";
+    }
+    const expectedCode = `N${emailMatch[1]}${emailMatch[2].toUpperCase()}${emailMatch[3]}`;
+    if (!STUDENT_CODE_RE.test(code)) {
+      return `MSSV sai định dạng! Mẫu đúng: N + số tự nhiên + mã ngành in HOA + số 001–999 (vd: ${expectedCode}).`;
+    }
+    if (code !== expectedCode) {
+      return `MSSV bắt buộc phải khớp với email (phải là ${expectedCode})!`;
+    }
+    return null;
+  }
+
+  if (role === "Lecturer") {
+    const nameParts = name.split(/\s+/).filter(Boolean);
+    const lastWord = normalizeVietnameseWord(nameParts[nameParts.length - 1]);
+    if (!lastWord || !/^[a-z]+$/.test(lastWord)) {
+      return "Họ và tên giảng viên không hợp lệ (từ cuối của tên phải chỉ gồm chữ cái)!";
+    }
+    const emailMatch = mail.match(LECTURER_EMAIL_RE);
+    if (!emailMatch) {
+      return `Email giảng viên sai định dạng! Mẫu đúng: gv.${lastWord} + số 001–999 + @ptithcm.edu.vn (vd: gv.${lastWord}001@ptithcm.edu.vn).`;
+    }
+    if (emailMatch[1] !== lastWord) {
+      return `Tên trong email ("${emailMatch[1]}") phải viết thường không dấu và trùng với từ cuối của Họ và tên ("${lastWord}")!`;
+    }
+    const expectedCode = `GV${emailMatch[2]}`;
+    if (!LECTURER_CODE_RE.test(code)) {
+      return `Mã giảng viên sai định dạng! Mẫu đúng: GV + số 001–999 (vd: ${expectedCode}).`;
+    }
+    if (code !== expectedCode) {
+      return `Mã giảng viên bắt buộc phải khớp với email (phải là ${expectedCode})!`;
+    }
+    return null;
+  }
+
+  return "Vai trò tài khoản không hợp lệ!";
+}
+
+// POST /api/auth/check-register (Kiểm tra định dạng & trùng tài khoản ngay từ Bước 1)
+exports.checkRegister = async (req, res) => {
+  // Bỏ dấu // dòng dưới để tạm khóa đăng ký từ phía backend:
+  // return res.status(403).json({ ok: false, message: "Không còn trong thời gian đăng kí" });
+
+  const { full_name, email, role, student_code } = req.body || {};
+
+  if (!["Student", "Lecturer"].includes(role)) {
+    return res
+      .status(400)
+      .json({ message: "Vai trò chỉ chấp nhận Sinh viên hoặc Giảng viên." });
+  }
+
+  const rawName = String(full_name || "").trim();
+  const rawEmail = String(email || "").trim();
+  const rawCode = String(student_code || "").trim();
+
+  const identityError = validateRegisterIdentity({
+    role,
+    full_name: rawName,
+    email: rawEmail,
+    student_code: rawCode,
+  });
+  if (identityError) {
+    return res.status(400).json({ message: identityError });
+  }
+
+  try {
+    const [existing] = await pool.query(
+      "SELECT user_id FROM USER WHERE LOWER(TRIM(email)) = LOWER(?) OR UPPER(TRIM(student_code)) = UPPER(?) LIMIT 1",
+      [rawEmail.toLowerCase(), rawCode.toUpperCase()],
+    );
+    if (existing.length > 0) {
+      return res
+        .status(409)
+        .json({ ok: false, message: "Đã có tài khoản này" });
+    }
+
+    res.json({
+      ok: true,
+      message: "Thông tin hợp lệ, có thể tiếp tục xác thực OTP.",
+    });
+  } catch (err) {
+    console.error("Check register error:", err);
+    res
+      .status(500)
+      .json({ message: "Lỗi hệ thống khi kiểm tra thông tin đăng ký." });
+  }
+};
+
 // POST /api/auth/register (BM01)
 exports.register = async (req, res) => {
-  const { full_name, email, password, confirm_password, role, student_code, phone } =
-    req.body;
+  // Bỏ dấu // dòng dưới để tạm khóa đăng ký từ phía backend:
+  // return res.status(403).json({ ok: false, message: "Không còn trong thời gian đăng kí" });
 
-  if (!full_name || !email || !password || !confirm_password || !role) {
+  const {
+    full_name,
+    email,
+    password,
+    confirm_password,
+    role,
+    student_code,
+    phone,
+  } = req.body || {};
+
+  if (
+    !String(full_name || "").trim() ||
+    !String(email || "").trim() ||
+    !String(student_code || "").trim() ||
+    !password ||
+    !confirm_password ||
+    !role
+  ) {
     return res
       .status(400)
       .json({ message: "Vui lòng điền đầy đủ tất cả thông tin bắt buộc." });
@@ -55,12 +188,29 @@ exports.register = async (req, res) => {
       .json({ message: "Vai trò chỉ chấp nhận Sinh viên hoặc Giảng viên." });
   }
 
-  const cleanEmail = email.trim().toLowerCase();
-  const cleanName = full_name.trim();
-  const cleanPhone = phone && String(phone).trim() ? String(phone).trim() : null;
+  const rawEmail = String(email).trim();
+  const cleanName = String(full_name).trim();
+  const rawCode = String(student_code).trim();
+  const cleanPhone =
+    phone && String(phone).trim() ? String(phone).trim() : null;
+
+  const identityError = validateRegisterIdentity({
+    role,
+    full_name: cleanName,
+    email: rawEmail,
+    student_code: rawCode,
+  });
+  if (identityError) {
+    return res.status(400).json({ message: identityError });
+  }
+
+  const cleanEmail = rawEmail.toLowerCase();
+  const cleanCode = rawCode.toUpperCase();
 
   if (!isValidEmail(cleanEmail)) {
-    return res.status(400).json({ message: "Địa chỉ Email không đúng định dạng." });
+    return res
+      .status(400)
+      .json({ message: "Địa chỉ Email không đúng định dạng." });
   }
   if (!isValidPhone(cleanPhone)) {
     return res.status(400).json({ message: "Số điện thoại không hợp lệ." });
@@ -80,36 +230,14 @@ exports.register = async (req, res) => {
     await conn.beginTransaction();
 
     const [existing] = await conn.query(
-      "SELECT user_id FROM USER WHERE email = ?",
-      [cleanEmail]
+      "SELECT user_id FROM USER WHERE LOWER(TRIM(email)) = LOWER(?) OR UPPER(TRIM(student_code)) = UPPER(?) LIMIT 1",
+      [cleanEmail, cleanCode],
     );
     if (existing.length > 0) {
       await conn.rollback();
       return res
         .status(409)
-        .json({ message: "Email này đã được đăng ký trong hệ thống." });
-    }
-
-    let cleanCode =
-      student_code && String(student_code).trim()
-        ? String(student_code).trim().toUpperCase()
-        : null;
-
-    if (!cleanCode && role === "Student") {
-      cleanCode = await generateUniqueStudentCode(conn);
-    }
-
-    if (cleanCode) {
-      const [dupCode] = await conn.query(
-        "SELECT user_id FROM USER WHERE student_code = ?",
-        [cleanCode]
-      );
-      if (dupCode.length > 0) {
-        await conn.rollback();
-        return res
-          .status(409)
-          .json({ message: "Mã số sinh viên / giảng viên đã tồn tại." });
-      }
+        .json({ ok: false, message: "Đã có tài khoản này" });
     }
 
     const username = await generateUniqueUsername(conn, cleanEmail);
@@ -118,12 +246,20 @@ exports.register = async (req, res) => {
     const [insertRes] = await conn.query(
       `INSERT INTO USER (username, full_name, email, student_code, phone, password, role, is_active)
        VALUES (?, ?, ?, ?, ?, ?, ?, TRUE)`,
-      [username, cleanName, cleanEmail, cleanCode, cleanPhone, passwordHash, role]
+      [
+        username,
+        cleanName,
+        cleanEmail,
+        cleanCode,
+        cleanPhone,
+        passwordHash,
+        role,
+      ],
     );
 
     const [rows] = await conn.query(
       "SELECT user_id, username, full_name, email, student_code, phone, role FROM USER WHERE user_id = ?",
-      [insertRes.insertId]
+      [insertRes.insertId],
     );
     await conn.commit();
 
@@ -137,6 +273,11 @@ exports.register = async (req, res) => {
     });
   } catch (err) {
     await conn.rollback();
+    if (err.code === "ER_DUP_ENTRY") {
+      return res
+        .status(409)
+        .json({ ok: false, message: "Đã có tài khoản này" });
+    }
     console.error("Register error:", err);
     res.status(500).json({ message: "Lỗi hệ thống khi đăng ký tài khoản." });
   } finally {
@@ -157,7 +298,7 @@ exports.login = async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT * FROM USER WHERE email = ? OR username = ? LIMIT 1",
-      [cleanEmail, cleanEmail]
+      [cleanEmail, cleanEmail],
     );
     if (!rows.length) {
       return res
@@ -197,7 +338,9 @@ exports.demoLogin = async (req, res) => {
       .json({ message: "Chế độ đăng nhập nhanh Demo đang bị tắt." });
   }
 
-  const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
+  const cleanEmail = String(req.body?.email || "")
+    .trim()
+    .toLowerCase();
   if (!DEMO_ACCOUNTS.includes(cleanEmail)) {
     return res
       .status(400)
@@ -207,7 +350,7 @@ exports.demoLogin = async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT * FROM USER WHERE email = ? AND is_active = TRUE LIMIT 1",
-      [cleanEmail]
+      [cleanEmail],
     );
     if (!rows.length) {
       return res.status(404).json({
@@ -232,14 +375,16 @@ exports.demoLogin = async (req, res) => {
 exports.forgotPassword = async (req, res) => {
   const { email } = req.body;
   if (!email || !isValidEmail(email)) {
-    return res.status(400).json({ message: "Vui lòng nhập địa chỉ Email hợp lệ." });
+    return res
+      .status(400)
+      .json({ message: "Vui lòng nhập địa chỉ Email hợp lệ." });
   }
 
   const cleanEmail = email.trim().toLowerCase();
   try {
     const [rows] = await pool.query(
       "SELECT user_id, full_name FROM USER WHERE email = ? AND is_active = TRUE",
-      [cleanEmail]
+      [cleanEmail],
     );
     if (!rows.length) {
       return res
@@ -252,11 +397,11 @@ exports.forgotPassword = async (req, res) => {
 
     await pool.query(
       "UPDATE USER SET otp_code = ?, otp_expires_at = ? WHERE user_id = ?",
-      [otpCode, expiresAt, rows[0].user_id]
+      [otpCode, expiresAt, rows[0].user_id],
     );
 
     console.log(
-      `\n📧 [EXAMLY OTP - KHÔI PHỤC MẬT KHẨU] Email: ${cleanEmail} | Mã OTP: ${otpCode} (Hết hạn sau ${OTP_MINUTES} phút)\n`
+      `\n📧 [EXAMLY OTP - KHÔI PHỤC MẬT KHẨU] Email: ${cleanEmail} | Mã OTP: ${otpCode} (Hết hạn sau ${OTP_MINUTES} phút)\n`,
     );
 
     res.json({
@@ -287,12 +432,15 @@ exports.verifyOtp = async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT user_id, otp_code, otp_expires_at FROM USER WHERE email = ? AND is_active = TRUE",
-      [cleanEmail]
+      [cleanEmail],
     );
     if (!rows.length || !rows[0].otp_code || rows[0].otp_code !== cleanOtp) {
       return res.status(400).json({ message: "Mã OTP không chính xác." });
     }
-    if (!rows[0].otp_expires_at || new Date(rows[0].otp_expires_at) < new Date()) {
+    if (
+      !rows[0].otp_expires_at ||
+      new Date(rows[0].otp_expires_at) < new Date()
+    ) {
       return res.status(400).json({
         message: "Mã OTP đã hết hạn (quá 5 phút). Vui lòng yêu cầu gửi lại mã.",
       });
@@ -323,7 +471,9 @@ exports.resetPassword = async (req, res) => {
     });
   }
   if (new_password !== confirm_password) {
-    return res.status(400).json({ message: "Xác nhận mật khẩu mới không khớp." });
+    return res
+      .status(400)
+      .json({ message: "Xác nhận mật khẩu mới không khớp." });
   }
 
   const cleanEmail = email.trim().toLowerCase();
@@ -332,12 +482,15 @@ exports.resetPassword = async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT user_id, otp_code, otp_expires_at FROM USER WHERE email = ? AND is_active = TRUE",
-      [cleanEmail]
+      [cleanEmail],
     );
     if (!rows.length || !rows[0].otp_code || rows[0].otp_code !== cleanOtp) {
       return res.status(400).json({ message: "Mã OTP không chính xác." });
     }
-    if (!rows[0].otp_expires_at || new Date(rows[0].otp_expires_at) < new Date()) {
+    if (
+      !rows[0].otp_expires_at ||
+      new Date(rows[0].otp_expires_at) < new Date()
+    ) {
       return res.status(400).json({
         message: "Mã OTP đã hết hạn. Vui lòng yêu cầu gửi lại mã mới.",
       });
@@ -346,11 +499,12 @@ exports.resetPassword = async (req, res) => {
     const hash = await bcrypt.hash(new_password, 10);
     await pool.query(
       "UPDATE USER SET password = ?, otp_code = NULL, otp_expires_at = NULL WHERE user_id = ?",
-      [hash, rows[0].user_id]
+      [hash, rows[0].user_id],
     );
 
     res.json({
-      message: "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay bây giờ.",
+      message:
+        "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay bây giờ.",
     });
   } catch (err) {
     console.error("Reset password error:", err);
@@ -386,23 +540,25 @@ exports.updateProfile = async (req, res) => {
     if (cleanCode) {
       const [dup] = await pool.query(
         "SELECT user_id FROM USER WHERE student_code = ? AND user_id <> ?",
-        [cleanCode, req.user.user_id]
+        [cleanCode, req.user.user_id],
       );
       if (dup.length > 0) {
         return res
           .status(409)
-          .json({ message: "Mã sinh viên / giảng viên đã thuộc về tài khoản khác." });
+          .json({
+            message: "Mã sinh viên / giảng viên đã thuộc về tài khoản khác.",
+          });
       }
     }
 
     await pool.query(
       "UPDATE USER SET full_name = ?, student_code = ?, phone = ? WHERE user_id = ?",
-      [cleanName, cleanCode, cleanPhone, req.user.user_id]
+      [cleanName, cleanCode, cleanPhone, req.user.user_id],
     );
 
     const [rows] = await pool.query(
       "SELECT user_id, username, full_name, email, student_code, phone, role FROM USER WHERE user_id = ?",
-      [req.user.user_id]
+      [req.user.user_id],
     );
 
     res.json({
@@ -436,7 +592,7 @@ exports.changePassword = async (req, res) => {
   try {
     const [rows] = await pool.query(
       "SELECT password FROM USER WHERE user_id = ?",
-      [req.user.user_id]
+      [req.user.user_id],
     );
     const isMatch = await bcrypt.compare(current_password, rows[0].password);
     if (!isMatch) {
