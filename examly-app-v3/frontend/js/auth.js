@@ -224,7 +224,7 @@ export function renderAuthScreen(onLoginSuccess) {
             <label class="form-label">Địa chỉ Email đã đăng ký</label>
             <input type="email" class="form-control" id="fg-email" value="${esc(
               forgotState.email,
-            )}" placeholder="gv.nguyen@ptit.edu.vn" required />
+            )}" placeholder="gv.nguyen001@ptithcm.edu.vn" required />
           </div>
           <button type="submit" class="btn btn-primary btn-full">
             <i class="fa-solid fa-paper-plane"></i> Gửi mã OTP 6 số
