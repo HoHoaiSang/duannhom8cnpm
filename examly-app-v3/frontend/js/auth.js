@@ -11,6 +11,73 @@ let registerState = { payload: null, devOtp: "", cooldown: 0 };
 
 let cooldownTimer = null;
 
+function normalizeVietnameseWord(word = "") {
+  return String(word)
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
+
+const STUDENT_EMAIL_RE =
+  /^n(\d+)([a-z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})@student\.ptithcm\.edu\.vn$/;
+const LECTURER_EMAIL_RE =
+  /^gv\.([a-z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})@ptithcm\.edu\.vn$/;
+const STUDENT_CODE_RE = /^N(\d+)([A-Z]+)(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
+const LECTURER_CODE_RE = /^GV(00[1-9]|0[1-9]\d|[1-9]\d{2})$/;
+
+function validateRegisterIdentity({ role, full_name, email, student_code }) {
+  const name = String(full_name || "").trim();
+  const mail = String(email || "").trim();
+  const code = String(student_code || "").trim();
+
+  if (!name) {
+    return "Vui lòng nhập đầy đủ Họ và tên!";
+  }
+
+  if (role === "Student") {
+    const emailMatch = mail.match(STUDENT_EMAIL_RE);
+    if (!emailMatch) {
+      return "Email sinh viên sai định dạng! Mẫu đúng: n + số tự nhiên + mã ngành viết thường + số 001–999 + @student.ptithcm.edu.vn (vd: n24dccn159@student.ptithcm.edu.vn).";
+    }
+    const expectedCode = `N${emailMatch[1]}${emailMatch[2].toUpperCase()}${emailMatch[3]}`;
+    if (!STUDENT_CODE_RE.test(code)) {
+      return `MSSV sai định dạng! Mẫu đúng: N + số tự nhiên + mã ngành in HOA + số 001–999 (vd: ${expectedCode}).`;
+    }
+    if (code !== expectedCode) {
+      return `MSSV bắt buộc phải khớp với email (phải là ${expectedCode})!`;
+    }
+    return null;
+  }
+
+  if (role === "Lecturer") {
+    const nameParts = name.split(/\s+/).filter(Boolean);
+    const lastWord = normalizeVietnameseWord(nameParts[nameParts.length - 1]);
+    if (!lastWord || !/^[a-z]+$/.test(lastWord)) {
+      return "Họ và tên giảng viên không hợp lệ (từ cuối của tên phải chỉ gồm chữ cái)!";
+    }
+    const emailMatch = mail.match(LECTURER_EMAIL_RE);
+    if (!emailMatch) {
+      return `Email giảng viên sai định dạng! Mẫu đúng: gv.${lastWord} + số 001–999 + @ptithcm.edu.vn (vd: gv.${lastWord}001@ptithcm.edu.vn).`;
+    }
+    if (emailMatch[1] !== lastWord) {
+      return `Tên trong email ("${emailMatch[1]}") phải viết thường không dấu và trùng với từ cuối của Họ và tên ("${lastWord}")!`;
+    }
+    const expectedCode = `GV${emailMatch[2]}`;
+    if (!LECTURER_CODE_RE.test(code)) {
+      return `Mã giảng viên sai định dạng! Mẫu đúng: GV + số 001–999 (vd: ${expectedCode}).`;
+    }
+    if (code !== expectedCode) {
+      return `Mã giảng viên bắt buộc phải khớp với email (phải là ${expectedCode})!`;
+    }
+    return null;
+  }
+
+  return "Vai trò tài khoản không hợp lệ!";
+}
+
 function generateDemoOtp() {
   return Math.floor(100000 + Math.random() * 900000).toString();
 }
@@ -110,14 +177,16 @@ export function renderAuthScreen(onLoginSuccess) {
               <input type="email" class="form-control" id="reg-email" value="${esc(
                 prev.email || "",
               )}" placeholder="${
-                isLecturer ? "_@ptithcm.edu.vn" : "_@student.ptithcm.edu.vn"
+                isLecturer
+                  ? "gv.teo099@ptithcm.edu.vn"
+                  : "n24dccn999@student.ptithcm.edu.vn"
               }" required />
             </div>
             <div class="form-group">
-              <label class="form-label">MSSV / Mã GV</label>
+              <label class="form-label">MSSV / Mã GV *</label>
               <input type="text" class="form-control" id="reg-code" value="${esc(
                 prev.student_code || "",
-              )}" placeholder="${isLecturer ? "GV0099" : "N24DCCN999"}" />
+              )}" placeholder="${isLecturer ? "GV099" : "N24DCCN999"}" required />
             </div>
           </div>
         
@@ -372,11 +441,11 @@ export function renderAuthScreen(onLoginSuccess) {
 
     if (emailInput) {
       emailInput.placeholder = isLecturer
-        ? "_@ptithcm.edu.vn"
-        : "_@student.ptithcm.edu.vn";
+        ? "gv.teo099@ptithcm.edu.vn"
+        : "n24dccn999@student.ptithcm.edu.vn";
     }
     if (codeInput) {
-      codeInput.placeholder = isLecturer ? "GV0099" : "N24DCCN999";
+      codeInput.placeholder = isLecturer ? "GV099" : "N24DCCN999";
     }
   });
 
@@ -386,34 +455,82 @@ export function renderAuthScreen(onLoginSuccess) {
     if (box) box.innerHTML = renderStrengthHtml(e.target.value);
   });
 
-  document.getElementById("register-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const payload = {
-      role: document.getElementById("reg-role").value,
-      full_name: document.getElementById("reg-name").value.trim(),
-      email: document.getElementById("reg-email").value.trim(),
-      student_code: document.getElementById("reg-code").value.trim(),
-      password: document.getElementById("reg-password").value,
-      confirm_password: document.getElementById("reg-confirm").value,
-    };
+  document
+    .getElementById("register-form")
+    ?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        role: document.getElementById("reg-role").value,
+        full_name: document.getElementById("reg-name").value.trim(),
+        email: document.getElementById("reg-email").value.trim(),
+        student_code: document.getElementById("reg-code").value.trim(),
+        password: document.getElementById("reg-password").value,
+        confirm_password: document.getElementById("reg-confirm").value,
+      };
 
-    if (payload.password !== payload.confirm_password) {
-      showToast("Mật khẩu xác nhận không khớp!", "error");
-      return;
-    }
-    if (payload.password.length < 8) {
-      showToast("Mật khẩu phải có tối thiểu 8 ký tự!", "error");
-      return;
-    }
+      const identityError = validateRegisterIdentity(payload);
+      if (identityError) {
+        showToast(identityError, "error");
+        return;
+      }
+      if (payload.password !== payload.confirm_password) {
+        showToast("Mật khẩu xác nhận không khớp!", "error");
+        return;
+      }
+      if (
+        payload.password.length < 8 ||
+        !/[a-z]/.test(payload.password) ||
+        !/[A-Z]/.test(payload.password) ||
+        !/\d/.test(payload.password)
+      ) {
+        showToast(
+          "Mật khẩu tối thiểu 8 ký tự, bao gồm chữ hoa, chữ thường và chữ số.",
+          "error",
+        );
+        return;
+      }
 
-    registerState.payload = payload;
-    registerState.devOtp = generateDemoOtp();
-    registerState.cooldown = 60;
-    registerStep = 2;
-    startCooldown(registerState, "resend-reg-otp-btn");
-    showToast(`Đã gửi mã OTP xác thực tới ${payload.email}`, "success");
-    renderAuthScreen(onLoginSuccess);
-  });
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const checkRes = await api.post("/auth/check-register", {
+          role: payload.role,
+          full_name: payload.full_name,
+          email: payload.email,
+          student_code: payload.student_code,
+        });
+        if (!checkRes || checkRes.ok !== true) {
+          showToast(
+            checkRes?.message ||
+              "Không xác minh được thông tin đăng ký từ server. Vui lòng thử lại!",
+            "error",
+          );
+          if (submitBtn) submitBtn.disabled = false;
+          return;
+        }
+      } catch (err) {
+        const msg = String(err?.message || "");
+        if (err?.status === 404 || /cannot post|not found|404/i.test(msg)) {
+          showToast(
+            "Không gọi được API /auth/check-register (404). Hãy khởi động lại server backend và tải lại trang (Ctrl + F5).",
+            "error",
+          );
+        } else {
+          showToast(msg || "Không thể kiểm tra thông tin đăng ký.", "error");
+        }
+        if (submitBtn) submitBtn.disabled = false;
+        return;
+      }
+      if (submitBtn) submitBtn.disabled = false;
+
+      registerState.payload = payload;
+      registerState.devOtp = generateDemoOtp();
+      registerState.cooldown = 60;
+      registerStep = 2;
+      startCooldown(registerState, "resend-reg-otp-btn");
+      showToast(`Đã gửi mã OTP xác thực tới ${payload.email}`, "success");
+      renderAuthScreen(onLoginSuccess);
+    });
 
   // Register Step 2: quay lại sửa thông tin, gửi lại OTP & xác thực tạo tài khoản
   document
@@ -460,6 +577,19 @@ export function renderAuthScreen(onLoginSuccess) {
         onLoginSuccess();
       } catch (err) {
         showToast(err.message, "error");
+        if (
+          err?.status === 409 ||
+          /đã có tài khoản|đã tồn tại|email|mssv|mã giảng viên|mã gv/i.test(
+            err?.message || "",
+          )
+        ) {
+          if (cooldownTimer) {
+            clearInterval(cooldownTimer);
+            cooldownTimer = null;
+          }
+          registerStep = 1;
+          renderAuthScreen(onLoginSuccess);
+        }
       }
     });
 
