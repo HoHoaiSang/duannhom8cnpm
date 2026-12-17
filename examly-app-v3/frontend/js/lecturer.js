@@ -21,7 +21,7 @@ const qFilter = {
   search: "",
 };
 const clsFilter = { semester: "ALL", subject_id: "ALL", search: "" };
-const subjFilter = { search: "" };
+const subjFilter = { search: "", onlyWithQuestions: false };
 let statsState = {
   assignmentId: null,
   chartMode: "distribution", // distribution | passfail
@@ -861,16 +861,23 @@ async function renderSubjects(container, navigate) {
   try {
     const allSubjects = await ensureSubjects(true);
     const kw = subjFilter.search.trim().toLowerCase();
-    const subjects = kw
-      ? allSubjects.filter(
-          (s) =>
-            (s.subject_name || "").toLowerCase().includes(kw) ||
-            (s.subject_code || "").toLowerCase().includes(kw) ||
-            (s.chapters || []).some((ch) =>
-              (ch.chapter_name || "").toLowerCase().includes(kw),
-            ),
+    const subjectsWithQuestionsCount = allSubjects.filter(
+      (s) => Number(s.question_count || 0) > 0,
+    ).length;
+
+    const subjects = allSubjects.filter((s) => {
+      if (subjFilter.onlyWithQuestions && Number(s.question_count || 0) <= 0) {
+        return false;
+      }
+      if (!kw) return true;
+      return (
+        (s.subject_name || "").toLowerCase().includes(kw) ||
+        (s.subject_code || "").toLowerCase().includes(kw) ||
+        (s.chapters || []).some((ch) =>
+          (ch.chapter_name || "").toLowerCase().includes(kw),
         )
-      : allSubjects;
+      );
+    });
 
     const totalChapters = allSubjects.reduce(
       (sum, s) => sum + (s.chapters ? s.chapters.length : 0),
@@ -915,8 +922,18 @@ async function renderSubjects(container, navigate) {
             value="${esc(subjFilter.search)}"
             style="min-width:290px;"
           />
+          <button
+            type="button"
+            class="btn ${
+              subjFilter.onlyWithQuestions ? "btn-primary" : "btn-secondary"
+            } btn-sm"
+            id="subj-toggle-has-q"
+            aria-pressed="${subjFilter.onlyWithQuestions ? "true" : "false"}"
+          >
+            <i class="fa-solid fa-filter"></i> Chỉ môn có câu hỏi của tôi (${subjectsWithQuestionsCount})
+          </button>
           ${
-            subjFilter.search
+            subjFilter.search || subjFilter.onlyWithQuestions
               ? `<button class="btn btn-secondary btn-sm" id="subj-clear-search"><i class="fa-solid fa-xmark"></i> Xóa lọc</button>`
               : ""
           }
@@ -932,8 +949,8 @@ async function renderSubjects(container, navigate) {
               <i class="fa-solid fa-book-open"></i>
               <h3>Không tìm thấy môn học nào</h3>
               <p>${
-                kw
-                  ? "Thử thay đổi từ khóa tìm kiếm hoặc bấm Xóa lọc."
+                kw || subjFilter.onlyWithQuestions
+                  ? "Thử thay đổi từ khóa tìm kiếm, tắt bộ lọc hoặc bấm Xóa lọc."
                   : 'Bấm "Thêm môn học mới" để khởi tạo môn học và các chương kiến thức.'
               }</p>
             </div>`
@@ -1079,10 +1096,19 @@ async function renderSubjects(container, navigate) {
           220,
         );
       });
+
+    document
+      .getElementById("subj-toggle-has-q")
+      ?.addEventListener("click", () => {
+        subjFilter.onlyWithQuestions = !subjFilter.onlyWithQuestions;
+        renderSubjects(container, navigate);
+      });
+
     document
       .getElementById("subj-clear-search")
       ?.addEventListener("click", () => {
         subjFilter.search = "";
+        subjFilter.onlyWithQuestions = false;
         renderSubjects(container, navigate);
       });
 
