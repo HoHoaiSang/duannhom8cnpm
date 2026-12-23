@@ -355,7 +355,7 @@ export function renderAuthScreen(onLoginSuccess) {
         <div class="auth-header">
           <div class="brand-logo">
             <span class="logo-icon"><i class="fa-solid fa-graduation-cap"></i></span>
-            <span>Examly <small style="font-size:12px; font-weight:700; background:var(--primary-soft); padding:2px 7px; border-radius:6px;">v3.0</small></span>
+            <span>Examly <small style="font-size:12px; font-weight:700; background:var(--primary-soft); border-radius:6px;"></small></span>
           </div>
           <p>Hệ thống Quản lý Thi Trắc Nghiệm & Ngân Hàng Câu Hỏi – PTITHCM</p>
         </div>
