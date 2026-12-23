@@ -62,7 +62,7 @@ function renderAppShell() {
             <span class="logo-icon" style="width:34px; height:34px; font-size:15px;">
               <i class="fa-solid fa-graduation-cap"></i>
             </span>
-            <span>Examly <small style="font-size:11px; background:var(--primary-soft); padding:2px 6px; border-radius:5px;">v3</small></span>
+            <span>Examly <small style="font-size:11px; background:var(--primary-soft);  border-radius:5px;"></small></span>
           </div>
           <button class="btn btn-ghost btn-sm mobile-menu-btn" id="close-sidebar-btn" title="Thu gọn menu">
             <i class="fa-solid fa-xmark"></i>
