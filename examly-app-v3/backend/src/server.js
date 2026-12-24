@@ -24,7 +24,7 @@ app.use(express.urlencoded({ extended: true }));
 app.get("/api/health", (req, res) => {
   res.json({
     status: "ok",
-    app: "Examly PTIT v2.0",
+    app: "Examly v3.0",
     timestamp: new Date().toISOString(),
   });
 });
@@ -58,6 +58,6 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, async () => {
-  console.log(`🚀 Examly v2.0 Server đang chạy tại: http://localhost:${PORT}`);
+  console.log(`🚀 Examly v3.0 Server đang chạy tại: http://localhost:${PORT}`);
   await testConnection();
 });

@@ -17,7 +17,7 @@ function extractSelectedAnswerSet(detailRow) {
 /**
  * Chấm điểm tự động một lượt làm bài (attempt_id) và lưu vào bảng RESULT.
  * - Hỗ trợ chính xác cả câu 1 đáp án ('single') và nhiều đáp án ('multiple') — phải chọn đúng & đủ.
- * - Câu chưa trả lời tính là không đúng và được thống kê riêng vào unanswered_count.
+ * - Câu chưa trả lời được thống kê riêng vào unanswered_count (không cộng trùng vào incorrect_count).
  * - Thang điểm 10 chuẩn: ROUND((correct_count / total_questions) * 10, 2)
  */
 async function gradeAndFinalizeAttempt(
@@ -102,7 +102,6 @@ async function gradeAndFinalizeAttempt(
 
       if (chosen.size === 0) {
         unansweredCount++;
-        incorrectCount++;
       } else {
         const isExactMatch =
           expected.size > 0 &&

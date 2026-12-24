@@ -4,6 +4,7 @@ import { esc, showToast, calcPasswordStrength } from "./ui.js";
 import { renderAuthScreen } from "./auth.js";
 import { renderLecturerView } from "./lecturer.js";
 import { renderStudentView } from "./student.js";
+import { cleanupRoomListeners } from "./exam-room.js";
 
 const LECTURER_NAV = [
   { id: "dashboard", label: "Trang chủ Giảng viên", icon: "fa-house" },
@@ -62,7 +63,7 @@ function renderAppShell() {
             <span class="logo-icon" style="width:34px; height:34px; font-size:15px;">
               <i class="fa-solid fa-graduation-cap"></i>
             </span>
-            <span>Examly <small style="font-size:11px; background:var(--primary-soft);  border-radius:5px;"></small></span>
+            <span>Examly</span>
           </div>
           <button class="btn btn-ghost btn-sm mobile-menu-btn" id="close-sidebar-btn" title="Thu gọn menu">
             <i class="fa-solid fa-xmark"></i>
@@ -71,7 +72,7 @@ function renderAppShell() {
 
         <nav class="sidebar-nav">
           <div class="nav-section-label">${
-            store.user.role === "Lecturer" ? "" : ""
+            store.user.role === "Lecturer" ? "Giảng viên" : "Sinh viên"
           }</div>
           ${navItems
             .map(
@@ -168,6 +169,7 @@ function renderAppShell() {
     });
 
   document.getElementById("logout-btn")?.addEventListener("click", () => {
+    cleanupRoomListeners();
     store.clearAuth();
     showToast("Đã đăng xuất khỏi hệ thống.", "info");
     boot();
@@ -183,14 +185,14 @@ function renderAppShell() {
   }
 }
 
-// BM04 Cập nhật hồ sơ & BM05 Đổi mật khẩu (dùng chung 2 vai trò)
+// BM05 Cập nhật hồ sơ & BM04 Đổi mật khẩu (dùng chung 2 vai trò)
 function renderProfileView(container) {
   const u = store.user;
   container.innerHTML = `
     <div class="form-row" style="align-items:start;">
       <div class="card">
         <div class="card-header">
-          <div class="card-title"><i class="fa-solid fa-id-card" style="color:var(--primary)"></i> Hồ sơ cá nhân (BM04)</div>
+          <div class="card-title"><i class="fa-solid fa-id-card" style="color:var(--primary)"></i> Hồ sơ cá nhân (BM05)</div>
         </div>
         <form id="profile-form">
           <div class="form-group">
@@ -207,12 +209,12 @@ function renderProfileView(container) {
             <div class="form-group">
               <label class="form-label">${
                 u.role === "Lecturer"
-                  ? "Mã giảng viên"
-                  : "Mã số sinh viên (MSSV)"
+                  ? "Mã giảng viên (cố định)"
+                  : "Mã số sinh viên (MSSV, cố định)"
               }</label>
               <input type="text" class="form-control" id="pf-code" value="${esc(
                 u.student_code || "",
-              )}" />
+              )}" disabled />
             </div>
             <div class="form-group">
               <label class="form-label">Số điện thoại</label>
@@ -229,7 +231,7 @@ function renderProfileView(container) {
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title"><i class="fa-solid fa-shield-halved" style="color:var(--warning)"></i> Đổi mật khẩu (BM05)</div>
+          <div class="card-title"><i class="fa-solid fa-shield-halved" style="color:var(--warning)"></i> Đổi mật khẩu (BM04)</div>
         </div>
         <form id="change-pw-form">
           <div class="form-group">
@@ -260,9 +262,7 @@ function renderProfileView(container) {
       try {
         const data = await api.put("/auth/profile", {
           full_name: document.getElementById("pf-name").value.trim(),
-          student_code: document.getElementById("pf-code").value.trim(),
           phone: document.getElementById("pf-phone").value.trim(),
-          department: u.department || "",
         });
         store.updateUser(data.user);
         showToast(data.message, "success");
@@ -327,6 +327,7 @@ async function boot() {
 }
 
 window.addEventListener("examly:unauthorized", () => {
+  cleanupRoomListeners();
   showToast("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", "warning");
   boot();
 });

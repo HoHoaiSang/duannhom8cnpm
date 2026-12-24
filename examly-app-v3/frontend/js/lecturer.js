@@ -3229,11 +3229,25 @@ function openAssignmentModal(existing, exams, classes, onSaved) {
   document.getElementById("asg-save")?.addEventListener("click", async () => {
     const rawStart = document.getElementById("asg-start").value;
     const rawEnd = document.getElementById("asg-end").value;
+    if (!rawStart || !rawEnd) {
+      showToast("Vui lòng chọn đầy đủ thời gian mở và đóng đề.", "error");
+      return;
+    }
+    const startDate = new Date(rawStart);
+    const endDate = new Date(rawEnd);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      showToast("Định dạng thời gian mở/đóng đề không hợp lệ.", "error");
+      return;
+    }
+    if (endDate <= startDate) {
+      showToast("Thời gian đóng đề phải diễn ra sau thời gian mở đề.", "error");
+      return;
+    }
     const payload = {
       exam_id: Number(document.getElementById("asg-exam").value),
       class_id: Number(document.getElementById("asg-class").value),
-      start_time: rawStart ? new Date(rawStart).toISOString() : "",
-      end_time: rawEnd ? new Date(rawEnd).toISOString() : "",
+      start_time: startDate.toISOString(),
+      end_time: endDate.toISOString(),
       duration_minutes: Number(document.getElementById("asg-dur").value),
       shuffle_questions: document.getElementById("asg-shuffle").checked,
       show_result_immediately: document.getElementById("asg-show-res").checked,

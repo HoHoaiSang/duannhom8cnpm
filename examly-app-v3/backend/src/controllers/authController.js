@@ -395,7 +395,7 @@ exports.register = async (req, res) => {
 
 // POST /api/auth/login (BM02)
 exports.login = async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password } = req.body || {};
   if (!email || !password) {
     return res
       .status(400)
@@ -481,7 +481,7 @@ exports.demoLogin = async (req, res) => {
 
 // POST /api/auth/forgot-password (BM03 - Sinh OTP 6 số lưu trực tiếp vào bảng USER)
 exports.forgotPassword = async (req, res) => {
-  const { email } = req.body;
+  const { email } = req.body || {};
   if (!email || !isValidEmail(email)) {
     return res
       .status(400)
@@ -527,7 +527,7 @@ exports.forgotPassword = async (req, res) => {
 
 // POST /api/auth/verify-otp (Kiểm tra hợp lệ OTP 6 số trước khi sang bước đặt mật khẩu mới)
 exports.verifyOtp = async (req, res) => {
-  const { email, otp_code } = req.body;
+  const { email, otp_code } = req.body || {};
   if (!email || !otp_code) {
     return res
       .status(400)
@@ -550,7 +550,7 @@ exports.verifyOtp = async (req, res) => {
       new Date(rows[0].otp_expires_at) < new Date()
     ) {
       return res.status(400).json({
-        message: "Mã OTP đã hết hạn (quá 5 phút). Vui lòng yêu cầu gửi lại mã.",
+        message: `Mã OTP đã hết hạn (quá ${OTP_MINUTES} phút). Vui lòng yêu cầu gửi lại mã.`,
       });
     }
 
@@ -566,7 +566,7 @@ exports.verifyOtp = async (req, res) => {
 
 // POST /api/auth/reset-password (BM03 - Đặt lại mật khẩu sau khi xác thực OTP)
 exports.resetPassword = async (req, res) => {
-  const { email, otp_code, new_password, confirm_password } = req.body;
+  const { email, otp_code, new_password, confirm_password } = req.body || {};
   if (!email || !otp_code || !new_password || !confirm_password) {
     return res
       .status(400)
@@ -605,10 +605,17 @@ exports.resetPassword = async (req, res) => {
     }
 
     const hash = await bcrypt.hash(new_password, 10);
-    await pool.query(
-      "UPDATE USER SET password = ?, otp_code = NULL, otp_expires_at = NULL WHERE user_id = ?",
-      [hash, rows[0].user_id],
+    const [upd] = await pool.query(
+      `UPDATE USER
+       SET password = ?, otp_code = NULL, otp_expires_at = NULL
+       WHERE user_id = ? AND otp_code = ? AND otp_expires_at >= ?`,
+      [hash, rows[0].user_id, cleanOtp, new Date()],
     );
+    if (upd.affectedRows === 0) {
+      return res.status(400).json({
+        message: "Mã OTP không chính xác hoặc đã hết hạn. Vui lòng thử lại.",
+      });
+    }
 
     res.json({
       message:
@@ -625,18 +632,14 @@ exports.getMe = (req, res) => {
   res.json({ user: sanitizeUser(req.user) });
 };
 
-// PUT /api/auth/profile (BM05 - Cập nhật thông tin cá nhân, không cho đổi email)
+// PUT /api/auth/profile (BM05 - Cập nhật thông tin cá nhân, giữ nguyên email và MSSV/Mã GV)
 exports.updateProfile = async (req, res) => {
-  const { full_name, student_code, phone } = req.body;
-  if (!full_name || !full_name.trim()) {
+  const { full_name, phone } = req.body || {};
+  if (typeof full_name !== "string" || !full_name.trim()) {
     return res.status(400).json({ message: "Họ và tên không được để trống." });
   }
 
   const cleanName = full_name.trim();
-  const cleanCode =
-    student_code && String(student_code).trim()
-      ? String(student_code).trim().toUpperCase()
-      : null;
   const cleanPhone =
     phone && String(phone).trim() ? String(phone).trim() : null;
 
@@ -645,23 +648,9 @@ exports.updateProfile = async (req, res) => {
   }
 
   try {
-    if (cleanCode) {
-      const [dup] = await pool.query(
-        "SELECT user_id FROM USER WHERE student_code = ? AND user_id <> ?",
-        [cleanCode, req.user.user_id],
-      );
-      if (dup.length > 0) {
-        return res
-          .status(409)
-          .json({
-            message: "Mã sinh viên / giảng viên đã thuộc về tài khoản khác.",
-          });
-      }
-    }
-
     await pool.query(
-      "UPDATE USER SET full_name = ?, student_code = ?, phone = ? WHERE user_id = ?",
-      [cleanName, cleanCode, cleanPhone, req.user.user_id],
+      "UPDATE USER SET full_name = ?, phone = ? WHERE user_id = ?",
+      [cleanName, cleanPhone, req.user.user_id],
     );
 
     const [rows] = await pool.query(
@@ -681,8 +670,15 @@ exports.updateProfile = async (req, res) => {
 
 // PUT /api/auth/change-password (BM04)
 exports.changePassword = async (req, res) => {
-  const { current_password, new_password, confirm_password } = req.body;
-  if (!current_password || !new_password || !confirm_password) {
+  const { current_password, new_password, confirm_password } = req.body || {};
+  if (
+    typeof current_password !== "string" ||
+    typeof new_password !== "string" ||
+    typeof confirm_password !== "string" ||
+    !current_password ||
+    !new_password ||
+    !confirm_password
+  ) {
     return res
       .status(400)
       .json({ message: "Vui lòng điền đầy đủ thông tin đổi mật khẩu." });
@@ -702,6 +698,9 @@ exports.changePassword = async (req, res) => {
       "SELECT password FROM USER WHERE user_id = ?",
       [req.user.user_id],
     );
+    if (!rows.length) {
+      return res.status(404).json({ message: "Không tìm thấy tài khoản." });
+    }
     const isMatch = await bcrypt.compare(current_password, rows[0].password);
     if (!isMatch) {
       return res.status(400).json({ message: "Mật khẩu hiện tại không đúng." });

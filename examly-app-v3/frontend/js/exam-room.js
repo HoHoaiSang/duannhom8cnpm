@@ -23,7 +23,7 @@ function parseUtcDate(value) {
   return new Date(str);
 }
 
-function cleanupRoomListeners() {
+export function cleanupRoomListeners() {
   if (roomTimer) {
     clearInterval(roomTimer);
     roomTimer = null;
@@ -286,6 +286,7 @@ export async function launchExamRoom(assignmentId, onExit) {
     } catch (err) {
       state.submitting = false;
       showToast(err.message, "error");
+      attachKeyListener();
       startCountdown();
     }
   }
@@ -316,18 +317,21 @@ export async function launchExamRoom(assignmentId, onExit) {
       state.lastSavedText = `Đã tự động lưu lúc ${t}`;
       const el = document.getElementById("room-save-status");
       if (el)
-        el.innerHTML = `<i class="fa-solid fa-cloud-check" style="color:var(--success)"></i> ${state.lastSavedText}`;
+        el.innerHTML = `<i class="fa-solid fa-circle-check" style="color:var(--success)"></i> ${esc(state.lastSavedText)}`;
     } catch (err) {
       if (err.data?.expired) {
+        state.submitting = true;
         cleanupRoomListeners();
         showToast(err.message, "warning");
+        const showRes =
+          err.data.show_result_immediately !== undefined
+            ? Boolean(err.data.show_result_immediately)
+            : Boolean(state.attempt.show_result_immediately);
         renderSubmittedResultScreen(
           {
-            attempt: state.attempt,
-            show_result_immediately: state.attempt.show_result_immediately,
-            result: state.attempt.show_result_immediately
-              ? err.data.result
-              : null,
+            attempt: err.data.attempt || { ...state.attempt, status: "Overdue" },
+            show_result_immediately: showRes,
+            result: showRes ? err.data.result || null : null,
           },
           onExit,
         );
@@ -338,8 +342,10 @@ export async function launchExamRoom(assignmentId, onExit) {
   }
 
   async function toggleFlag(question) {
+    if (state.submitting) return;
     const qId = question.question_id;
-    const nextVal = !state.flaggedSet.has(qId);
+    const wasFlagged = state.flaggedSet.has(qId);
+    const nextVal = !wasFlagged;
     if (nextVal) state.flaggedSet.add(qId);
     else state.flaggedSet.delete(qId);
     renderRoom();
@@ -350,7 +356,28 @@ export async function launchExamRoom(assignmentId, onExit) {
         is_flagged: nextVal,
       });
     } catch (err) {
-      showToast(err.message, "error");
+      if (wasFlagged) state.flaggedSet.add(qId);
+      else state.flaggedSet.delete(qId);
+      renderRoom();
+      if (err.data?.expired) {
+        state.submitting = true;
+        cleanupRoomListeners();
+        showToast(err.message, "warning");
+        const showRes =
+          err.data.show_result_immediately !== undefined
+            ? Boolean(err.data.show_result_immediately)
+            : Boolean(state.attempt.show_result_immediately);
+        renderSubmittedResultScreen(
+          {
+            attempt: err.data.attempt || { ...state.attempt, status: "Overdue" },
+            show_result_immediately: showRes,
+            result: showRes ? err.data.result || null : null,
+          },
+          onExit,
+        );
+      } else {
+        showToast(err.message, "error");
+      }
     }
   }
 
@@ -386,7 +413,7 @@ export async function launchExamRoom(assignmentId, onExit) {
 
           <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
             <span id="room-save-status" style="font-size:12.5px; color:var(--text-muted);">
-              <i class="fa-solid fa-cloud-check" style="color:var(--success)"></i> ${esc(
+              <i class="fa-solid fa-circle-check" style="color:var(--success)"></i> ${esc(
                 state.lastSavedText,
               )}
             </span>
@@ -592,8 +619,12 @@ export async function launchExamRoom(assignmentId, onExit) {
     }, 1000);
   }
 
-  keyHandler = (e) => {
+  const onKeyDown = (e) => {
+    if (state.submitting) return;
     if (document.getElementById("active-modal-backdrop")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (e.key === "ArrowLeft" && state.currentIdx > 0) {
       state.currentIdx--;
       renderRoom();
@@ -614,7 +645,13 @@ export async function launchExamRoom(assignmentId, onExit) {
     }
   };
 
-  window.addEventListener("keydown", keyHandler);
+  function attachKeyListener() {
+    if (keyHandler) window.removeEventListener("keydown", keyHandler);
+    keyHandler = onKeyDown;
+    window.addEventListener("keydown", keyHandler);
+  }
+
+  attachKeyListener();
   renderRoom();
   startCountdown();
 }

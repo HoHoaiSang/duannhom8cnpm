@@ -15,7 +15,7 @@ async function getQuestionUsageFlags(conn, questionId) {
      JOIN EXAM_ASSIGNMENT asg ON asg.exam_id = ed.exam_id
      WHERE ed.question_id = ?
        AND asg.status = 'OPEN'
-       AND NOW() BETWEEN asg.start_time AND asg.end_time`,
+       AND UTC_TIMESTAMP() BETWEEN asg.start_time AND asg.end_time`,
     [questionId]
   );
   const [[examUsage]] = await conn.query(
@@ -45,7 +45,7 @@ exports.listQuestions = async (req, res) => {
           JOIN EXAM_ASSIGNMENT asg ON asg.exam_id = ed.exam_id
           WHERE ed.question_id = q.question_id
             AND asg.status = 'OPEN'
-            AND NOW() BETWEEN asg.start_time AND asg.end_time) AS ongoing_count,
+            AND UTC_TIMESTAMP() BETWEEN asg.start_time AND asg.end_time) AS ongoing_count,
         (SELECT COUNT(*) FROM EXAM_DETAIL ed
           WHERE ed.question_id = q.question_id) AS exam_count
       FROM QUESTION q

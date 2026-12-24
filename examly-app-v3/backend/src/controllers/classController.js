@@ -66,7 +66,7 @@ exports.listClasses = async (req, res) => {
               (SELECT COUNT(*) FROM EXAM_ASSIGNMENT ea
                 WHERE ea.class_id = c.class_id
                   AND ea.status = 'OPEN'
-                  AND ea.end_time >= NOW()
+                  AND ea.end_time >= UTC_TIMESTAMP()
                   AND NOT EXISTS (
                     SELECT 1 FROM EXAM_ATTEMPT atp
                     WHERE atp.assignment_id = ea.assignment_id

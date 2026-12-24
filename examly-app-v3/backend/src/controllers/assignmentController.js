@@ -135,7 +135,7 @@ exports.createAssignment = async (req, res) => {
     duration_minutes,
     shuffle_questions = false,
     show_result_immediately = true,
-  } = req.body;
+  } = req.body || {};
 
   const examId = parsePositiveInt(exam_id);
   const classId = parsePositiveInt(class_id);
@@ -235,34 +235,56 @@ exports.updateAssignment = async (req, res) => {
         .json({ message: "Không tìm thấy ca thi hoặc bạn không có quyền chỉnh sửa." });
     }
 
+    const body = req.body || {};
     const current = rows[0];
-    const nextStatus =
-      req.body.status && ["OPEN", "CLOSED", "CANCELLED"].includes(req.body.status)
-        ? req.body.status
-        : current.status;
-    const nextStart = req.body.start_time
-      ? formatDateTimeSQL(req.body.start_time)
-      : formatDateTimeSQL(current.start_time);
-    const nextEnd = req.body.end_time
-      ? formatDateTimeSQL(req.body.end_time)
-      : formatDateTimeSQL(current.end_time);
-    const nextDur = req.body.duration_minutes
-      ? Number(req.body.duration_minutes)
-      : Number(current.duration_minutes);
-    const nextShuffle =
-      req.body.shuffle_questions !== undefined
-        ? Boolean(req.body.shuffle_questions)
-        : Boolean(current.shuffle_questions);
-    const nextShowResult =
-      req.body.show_result_immediately !== undefined
-        ? Boolean(req.body.show_result_immediately)
-        : Boolean(current.show_result_immediately);
 
-    if (new Date(nextEnd) <= new Date(nextStart)) {
+    let nextStatus = current.status;
+    if (body.status !== undefined) {
+      if (!["OPEN", "CLOSED", "CANCELLED"].includes(body.status)) {
+        return res
+          .status(400)
+          .json({ message: "Trạng thái ca thi không hợp lệ." });
+      }
+      nextStatus = body.status;
+    }
+
+    const nextStartRaw =
+      body.start_time !== undefined ? body.start_time : current.start_time;
+    const nextEndRaw =
+      body.end_time !== undefined ? body.end_time : current.end_time;
+    const startDate = nextStartRaw ? new Date(nextStartRaw) : new Date(NaN);
+    const endDate = nextEndRaw ? new Date(nextEndRaw) : new Date(NaN);
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      return res
+        .status(400)
+        .json({ message: "Định dạng ngày giờ không hợp lệ." });
+    }
+    if (endDate <= startDate) {
       return res
         .status(400)
         .json({ message: "Thời gian đóng ca thi phải sau thời gian mở ca thi." });
     }
+    const nextStart = formatDateTimeSQL(startDate);
+    const nextEnd = formatDateTimeSQL(endDate);
+
+    const nextDur =
+      body.duration_minutes !== undefined
+        ? Number(body.duration_minutes)
+        : Number(current.duration_minutes);
+    if (!Number.isInteger(nextDur) || nextDur < 1 || nextDur > 300) {
+      return res
+        .status(400)
+        .json({ message: "Thời lượng làm bài phải từ 1 đến 300 phút." });
+    }
+
+    const nextShuffle =
+      body.shuffle_questions !== undefined
+        ? Boolean(body.shuffle_questions)
+        : Boolean(current.shuffle_questions);
+    const nextShowResult =
+      body.show_result_immediately !== undefined
+        ? Boolean(body.show_result_immediately)
+        : Boolean(current.show_result_immediately);
 
     await pool.query(
       `UPDATE EXAM_ASSIGNMENT

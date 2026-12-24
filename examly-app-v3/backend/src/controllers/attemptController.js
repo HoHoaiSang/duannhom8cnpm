@@ -22,6 +22,15 @@ function computeDeadline(attemptStart, durationMinutes, assignmentEnd) {
   return byDuration < byAssignment ? byDuration : byAssignment;
 }
 
+function normalizeAttempt(attempt) {
+  if (!attempt) return attempt;
+  return {
+    ...attempt,
+    start_time: toIsoUtc(attempt.start_time),
+    end_time: toIsoUtc(attempt.end_time),
+  };
+}
+
 // POST /api/attempts/start (Student - Bắt đầu hoặc tiếp tục phiên làm bài)
 exports.startAttempt = async (req, res) => {
   const assignmentId = parsePositiveInt(req.body?.assignment_id);
@@ -80,16 +89,26 @@ exports.startAttempt = async (req, res) => {
         });
       }
 
-      const [ins] = await conn.query(
-        `INSERT INTO EXAM_ATTEMPT (user_id, exam_id, assignment_id, class_id, start_time, status)
-         VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), 'In Progress')`,
-        [req.user.user_id, asg.exam_id, assignmentId, asg.class_id],
-      );
-      const [created] = await conn.query(
-        "SELECT * FROM EXAM_ATTEMPT WHERE attempt_id = ?",
-        [ins.insertId],
-      );
-      attempt = created[0];
+      try {
+        const [ins] = await conn.query(
+          `INSERT INTO EXAM_ATTEMPT (user_id, exam_id, assignment_id, class_id, start_time, status)
+           VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), 'In Progress')`,
+          [req.user.user_id, asg.exam_id, assignmentId, asg.class_id],
+        );
+        const [created] = await conn.query(
+          "SELECT * FROM EXAM_ATTEMPT WHERE attempt_id = ?",
+          [ins.insertId],
+        );
+        attempt = created[0];
+      } catch (insertErr) {
+        if (insertErr.code !== "ER_DUP_ENTRY") throw insertErr;
+        const [retryRows] = await conn.query(
+          "SELECT * FROM EXAM_ATTEMPT WHERE user_id = ? AND assignment_id = ?",
+          [req.user.user_id, assignmentId],
+        );
+        if (!retryRows.length) throw insertErr;
+        attempt = retryRows[0];
+      }
     }
 
     // Nếu đã hoàn thành trước đó
@@ -130,7 +149,7 @@ exports.startAttempt = async (req, res) => {
         auto_submitted: true,
         message:
           "Thời gian làm bài đã hết. Hệ thống đã tự động thu bài và chấm điểm.",
-        attempt: finalized.attempt,
+        attempt: normalizeAttempt(finalized.attempt),
         show_result_immediately: Boolean(asg.show_result_immediately),
         result: asg.show_result_immediately ? finalized.result : null,
       });
@@ -228,18 +247,19 @@ exports.saveAnswer = async (req, res) => {
   }
 
   let selectedIds = [];
-  if (Array.isArray(req.body.selected_answer_ids)) {
+  if (Array.isArray(req.body?.selected_answer_ids)) {
     selectedIds = [
       ...new Set(req.body.selected_answer_ids.map(Number).filter((n) => n > 0)),
     ];
-  } else if (req.body.selected_answer_id) {
+  } else if (req.body?.selected_answer_id) {
     const single = Number(req.body.selected_answer_id);
     if (single > 0) selectedIds = [single];
   }
 
   try {
     const [rows] = await pool.query(
-      `SELECT atp.*, ea.duration_minutes, ea.end_time AS assignment_end_time
+      `SELECT atp.*, ea.duration_minutes, ea.end_time AS assignment_end_time,
+              ea.show_result_immediately
        FROM EXAM_ATTEMPT atp
        JOIN EXAM_ASSIGNMENT ea ON ea.assignment_id = atp.assignment_id
        WHERE atp.attempt_id = ? AND atp.user_id = ?`,
@@ -264,12 +284,26 @@ exports.saveAnswer = async (req, res) => {
     const now = new Date();
     if (now.getTime() > deadline.getTime() + NETWORK_GRACE_SECONDS * 1000) {
       const finalized = await gradeAndFinalizeAttempt(attemptId, "Overdue");
+      const showResult = Boolean(atp.show_result_immediately);
       return res.status(409).json({
         expired: true,
         message:
           "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.",
-        result: finalized.result,
+        attempt: normalizeAttempt(finalized.attempt),
+        show_result_immediately: showResult,
+        result: showResult ? finalized.result : null,
       });
+    }
+
+    // Xác thực question_id thuộc đề thi của lượt làm bài
+    const [inExam] = await pool.query(
+      "SELECT 1 FROM EXAM_DETAIL WHERE exam_id = ? AND question_id = ?",
+      [atp.exam_id, questionId],
+    );
+    if (!inExam.length) {
+      return res
+        .status(400)
+        .json({ message: "Câu hỏi không thuộc đề thi của lượt làm bài này." });
     }
 
     // Xác thực các answer_id thuộc đúng question_id
@@ -322,14 +356,50 @@ exports.toggleFlag = async (req, res) => {
 
   try {
     const [rows] = await pool.query(
-      "SELECT attempt_id, status FROM EXAM_ATTEMPT WHERE attempt_id = ? AND user_id = ?",
+      `SELECT atp.*, ea.duration_minutes, ea.end_time AS assignment_end_time,
+              ea.show_result_immediately
+       FROM EXAM_ATTEMPT atp
+       JOIN EXAM_ASSIGNMENT ea ON ea.assignment_id = atp.assignment_id
+       WHERE atp.attempt_id = ? AND atp.user_id = ?`,
       [attemptId, req.user.user_id],
     );
     if (!rows.length) {
       return res.status(404).json({ message: "Không tìm thấy lượt làm bài." });
     }
-    if (rows[0].status !== "In Progress") {
-      return res.status(409).json({ message: "Bài thi đã kết thúc." });
+    const atp = rows[0];
+    if (atp.status !== "In Progress") {
+      return res.status(409).json({
+        message: "Bài thi đã kết thúc.",
+        status: atp.status,
+      });
+    }
+
+    const deadline = computeDeadline(
+      atp.start_time,
+      atp.duration_minutes,
+      atp.assignment_end_time,
+    );
+    if (Date.now() > deadline.getTime() + NETWORK_GRACE_SECONDS * 1000) {
+      const finalized = await gradeAndFinalizeAttempt(attemptId, "Overdue");
+      const showResult = Boolean(atp.show_result_immediately);
+      return res.status(409).json({
+        expired: true,
+        message:
+          "Đã hết thời gian làm bài. Hệ thống đã tự động nộp bài của bạn.",
+        attempt: normalizeAttempt(finalized.attempt),
+        show_result_immediately: showResult,
+        result: showResult ? finalized.result : null,
+      });
+    }
+
+    const [inExam] = await pool.query(
+      "SELECT 1 FROM EXAM_DETAIL WHERE exam_id = ? AND question_id = ?",
+      [atp.exam_id, questionId],
+    );
+    if (!inExam.length) {
+      return res
+        .status(400)
+        .json({ message: "Câu hỏi không thuộc đề thi của lượt làm bài này." });
     }
 
     await pool.query(
@@ -388,11 +458,12 @@ exports.submitAttempt = async (req, res) => {
     const finalized = await gradeAndFinalizeAttempt(attemptId, finalStatus);
 
     const showResult = Boolean(atp.show_result_immediately);
+    const finalizedIsOverdue = finalized.attempt?.status === "Overdue";
     res.json({
-      message: isOverdue
+      message: finalizedIsOverdue
         ? "Đã hết giờ làm bài. Hệ thống đã tự động nộp bài và chấm điểm!"
         : "Nộp bài thi thành công!",
-      attempt: finalized.attempt,
+      attempt: normalizeAttempt(finalized.attempt),
       show_result_immediately: showResult,
       result: showResult ? finalized.result : null,
     });

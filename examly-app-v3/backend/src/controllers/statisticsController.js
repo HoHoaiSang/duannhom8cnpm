@@ -41,7 +41,7 @@ async function buildAssignmentAnalytics(assignmentId, lecturerId) {
      FROM EXAM_ATTEMPT atp
      JOIN USER u ON u.user_id = atp.user_id
      LEFT JOIN RESULT r ON r.attempt_id = atp.attempt_id
-     WHERE atp.assignment_id = ?`,
+     WHERE atp.assignment_id = ? AND atp.status <> 'In Progress'`,
     [assignmentId]
   );
   for (const ex of extraAttempts) {
@@ -198,7 +198,6 @@ async function buildAssignmentAnalytics(assignmentId, lecturerId) {
       const chosen = extractSelectedAnswerSet(det);
       if (chosen.size === 0) {
         unansweredCnt++;
-        incorrectCnt++;
       } else {
         const match =
           expected.size > 0 &&
@@ -283,7 +282,7 @@ exports.getDashboard = async (req, res) => {
         `SELECT COUNT(*) AS cnt
          FROM EXAM_ASSIGNMENT ea
          JOIN CLASS c ON c.class_id = ea.class_id
-         WHERE c.lecturer_id = ? AND ea.status = 'OPEN' AND ea.end_time >= NOW()`,
+         WHERE c.lecturer_id = ? AND ea.status = 'OPEN' AND ea.end_time >= UTC_TIMESTAMP()`,
         [uid]
       );
 
@@ -351,7 +350,7 @@ exports.getDashboard = async (req, res) => {
        JOIN EXAM_ASSIGNMENT ea ON ea.class_id = en.class_id
        WHERE en.user_id = ?
          AND ea.status = 'OPEN'
-         AND ea.end_time >= NOW()
+         AND ea.end_time >= UTC_TIMESTAMP()
          AND NOT EXISTS (
            SELECT 1 FROM EXAM_ATTEMPT atp
            WHERE atp.assignment_id = ea.assignment_id
@@ -448,7 +447,7 @@ exports.exportAssignmentExcel = async (req, res) => {
     }
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = "Examly PTIT v2.0";
+    wb.creator = "Examly v3.0";
     wb.created = new Date();
 
     // Sheet 1: Bảng điểm chi tiết sinh viên
@@ -586,7 +585,12 @@ exports.exportAssignmentExcel = async (req, res) => {
       { width: 15 },
     ];
 
-    const safeFileName = `BangDiem_${data.assignment.join_code}_${data.assignment.exam_code || assignmentId}.xlsx`;
+    const sanitizeFilePart = (val) =>
+      String(val || "")
+        .replace(/[^A-Za-z0-9_-]/g, "_")
+        .replace(/_+/g, "_")
+        .replace(/^_|_$/g, "") || "file";
+    const safeFileName = `BangDiem_${sanitizeFilePart(data.assignment.join_code)}_${sanitizeFilePart(data.assignment.exam_code || assignmentId)}.xlsx`;
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
