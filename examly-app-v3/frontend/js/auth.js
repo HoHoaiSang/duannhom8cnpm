@@ -127,29 +127,7 @@ export function renderAuthScreen(onLoginSuccess) {
         </button>
       </form>
 
-      <div class="demo-box">
-        <div class="demo-box-title">
-          <i class="fa-solid fa-bolt" style="color:var(--warning)"></i>
-          Đăng nhập nhanh Demo (Chấm đồ án CNPM)
-        </div>
-        <div class="demo-grid">
-          <button type="button" class="demo-btn" data-demo-email="gv.nguyen001@ptithcm.edu.vn">
-            <div>
-              <strong><i class="fa-solid fa-chalkboard-user" style="color:var(--primary)"></i> Giảng viên: ThS. Nguyễn Thị Bích Nguyên</strong>
-              <span>gv.nguyen001@ptithcm.edu.vn </span>
-            </div>
-            <span class="badge badge-primary">1-Click</span>
-          </button>
-          
-          <button type="button" class="demo-btn" data-demo-email="n24dccn159@student.ptithcm.edu.vn">
-            <div>
-              <strong><i class="fa-solid fa-user-graduate" style="color:var(--info)"></i> Sinh viên: Hồ Hoài Sang (N24DCCN159)</strong>
-              <span>n24dccn159@student.ptithcm.edu.vn </span>
-            </div>
-            <span class="badge badge-info">1-Click</span>
-          </button>
-        </div>
-      </div>
+      
     `;
   } else if (authMode === "register") {
     if (registerStep === 1) {
